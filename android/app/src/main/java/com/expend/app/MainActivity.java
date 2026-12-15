@@ -559,16 +559,23 @@ public class MainActivity extends Activity {
                 }
 
                 // Sign in cleanly via Firebase Auth Identity Toolkit
+                String idpEndpoint = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=" + URLEncoder.encode(fbApiKey, "UTF-8");
                 JSONObject fbReq = new JSONObject();
                 fbReq.put("requestUri", "https://" + fbAuthDomain + "/__/auth/handler");
                 fbReq.put("postBody", "id_token=" + URLEncoder.encode(googleIdToken, "UTF-8") + "&providerId=google.com");
                 fbReq.put("returnSecureToken", true);
                 fbReq.put("returnIdpCredential", true);
-                JSONObject fbJson = httpPostJson(
-                    "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=" + URLEncoder.encode(fbApiKey, "UTF-8"),
-                    fbReq,
-                    null
-                );
+                JSONObject fbJson;
+                try {
+                    fbJson = httpPostJson(idpEndpoint, fbReq, null);
+                } catch (IOException idTokenErr) {
+                    JSONObject retryReq = new JSONObject();
+                    retryReq.put("requestUri", "https://" + fbAuthDomain + "/__/auth/handler");
+                    retryReq.put("postBody", "access_token=" + URLEncoder.encode(googleAccess, "UTF-8") + "&providerId=google.com");
+                    retryReq.put("returnSecureToken", true);
+                    retryReq.put("returnIdpCredential", true);
+                    fbJson = httpPostJson(idpEndpoint, retryReq, null);
+                }
 
                 String uid = fbJson.optString("localId", "");
                 String email = fbJson.optString("email", "");

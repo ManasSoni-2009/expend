@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "1012746774939",
+    "project_id": "expend-ef2a8",
+    "storage_bucket": "expend-ef2a8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1012746774939:android:9f9d7e9239e029f859993e",
+        "android_client_info": {
+          "package_name": "com.expend.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1012746774939-t63hus9d1a6pmmof6hot1v8j2u2l9am5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.expend.app",
+            "certificate_hash": "12c4c66e04bde5a522f06c7bd7003b739d06f193"
+          }
+        },
+        {
+          "client_id": "1012746774939-5dbmt9cfho28eqn58aicrmf4lpd6aas7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBbe58h2BOl50bpccbt2koNrt7aLv7KKSU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1012746774939-5dbmt9cfho28eqn58aicrmf4lpd6aas7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

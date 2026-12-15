@@ -92,6 +92,6 @@ bash scripts/build-apk.sh
 
 ## Install on Android
 
-Download the latest signed APK from [**Releases**](https://github.com/ManasSoni-2009/expend/releases/latest) (`expend-v1.1.0.apk`), open it on your Android device (Android 8.0+), and grant *Install unknown apps* if prompted. Future releases can be downloaded and updated directly inside **expend**.
+Download the latest signed APK from [**Releases**](https://github.com/ManasSoni-2009/expend/releases/latest) (`expend-v1.1.1.apk`), open it on your Android device (Android 8.0+), and grant *Install unknown apps* if prompted. Future releases can be downloaded and updated directly inside **expend**.
 
-To enable optional Google Drive `appDataFolder` cloud backup on custom builds, add your Firebase project web config and Android/Web OAuth client ID in `src/config/release.ts` and `android/app/src/main/res/values/strings.xml`.
+Cloud sync is pre-wired to Firebase project **Expend** (`expend-ef2a8`) with optional Google Sign-In + private Drive `appDataFolder` storage under **Preferences → Cloud backup**.

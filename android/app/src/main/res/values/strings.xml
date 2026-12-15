@@ -5,9 +5,9 @@
     <string name="github_repo">ManasSoni-2009/expend</string>
     <string name="update_channel_name">App Updates</string>
     <string name="update_channel_desc">Alerts when a new release of expend is published on GitHub</string>
-    <string name="firebase_api_key"></string>
-    <string name="firebase_auth_domain"></string>
-    <string name="firebase_project_id"></string>
-    <string name="firebase_app_id"></string>
-    <string name="google_client_id"></string>
+    <string name="firebase_api_key">AIzaSyBbe58h2BOl50bpccbt2koNrt7aLv7KKSU</string>
+    <string name="firebase_auth_domain">expend-ef2a8.firebaseapp.com</string>
+    <string name="firebase_project_id">expend-ef2a8</string>
+    <string name="firebase_app_id">1:1012746774939:android:9f9d7e9239e029f859993e</string>
+    <string name="google_client_id">1012746774939-t63hus9d1a6pmmof6hot1v8j2u2l9am5.apps.googleusercontent.com</string>
 </resources>

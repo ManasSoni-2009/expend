@@ -1,0 +1,14 @@
+{
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "expend",
+        "supportEmail": "manassoni009@gmail.com",
+        "authorizedRedirectUris": [
+          "https://expend-ef2a8.firebaseapp.com/__/auth/handler",
+          "http://localhost:5173"
+        ]
+      }
+    }
+  }
+}

@@ -13,21 +13,21 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '1.1.0',
-  versionCode: 2,
+  version: '1.1.1',
+  versionCode: 3,
   githubRepo: 'ManasSoni-2009/expend',
 } as const;
 
 /**
- * Populated during Firebase project provisioning (`Expend`).
- * Override values can also be injected at native runtime via strings.xml.
+ * Connected Firebase project: Expend (`expend-ef2a8`).
+ * Android APK overrides googleClientId/apiKey/appId cleanly via strings.xml.
  */
 export const FIREBASE_CONFIG: FirebaseRuntimeConfig = {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  appId: '',
-  googleClientId: '',
+  apiKey: 'AIzaSyAzRuA-H8CAXRv98uEOlKLa_1vH9DzA-VM',
+  authDomain: 'expend-ef2a8.firebaseapp.com',
+  projectId: 'expend-ef2a8',
+  appId: '1:1012746774939:web:e5423a6acb01e77959993e',
+  googleClientId: '1012746774939-5dbmt9cfho28eqn58aicrmf4lpd6aas7.apps.googleusercontent.com',
 };
 
 export function resolveFirebaseConfig(): FirebaseRuntimeConfig {

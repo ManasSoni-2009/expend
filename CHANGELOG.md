@@ -2,6 +2,14 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.1] — 2026-12-15
+
+### Live Firebase Project (`Expend`) & Google Drive `appDataFolder` Sync Connected
+- Connected **expend** directly to Firebase project **Expend** (`expend-ef2a8`), registering Android (`com.expend.app` + release keystore SHA-1/SHA-256 certificates) and Web apps, enabling Firebase Authentication Google Sign-In, and enabling Google Drive API (`drive.googleapis.com`).
+- Populated `FIREBASE_CONFIG` in `src/config/release.ts`, native credentials in `android/app/src/main/res/values/strings.xml`, and `android/app/google-services.json`.
+- Hardened native PKCE -> Firebase Identity Toolkit (`accounts:signInWithIdp`) sign-in with automatic `access_token` fallback in `MainActivity.java`.
+- Bumped release version to `v1.1.1` (`versionCode = 3`) for seamless OTA delivery to `v1.1.0` devices.
+
 ## [v1.1.0] — 2026-12-15
 
 ### Interactive Onboarding & Clean Production Launch

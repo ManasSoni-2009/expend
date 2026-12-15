@@ -6,6 +6,10 @@ import {
   getOpenCycleItems,
 } from '../src/engine/ledger';
 import {
+  FIREBASE_CONFIG,
+  isFirebaseSyncConfigured,
+} from '../src/config/release';
+import {
   buildCloudBackupEnvelope,
   hasUserLedgerEntries,
   parseCloudBackupEnvelope,
@@ -50,5 +54,11 @@ describe('Production Clean Slate, Breakdown Notes & Cloud Sync Envelope', () => 
     expect(decoded?.syncedAt).toBe('2026-12-15T14:00:00.000Z');
     expect(decoded?.state.expenses).toHaveLength(sample.expenses.length);
     expect(decoded?.state.friends).toHaveLength(sample.friends.length);
+  });
+
+  it('has connected Expend Firebase project config wired for cloud sync', () => {
+    expect(FIREBASE_CONFIG.projectId).toBe('expend-ef2a8');
+    expect(FIREBASE_CONFIG.authDomain).toBe('expend-ef2a8.firebaseapp.com');
+    expect(isFirebaseSyncConfigured(FIREBASE_CONFIG)).toBe(true);
   });
 });

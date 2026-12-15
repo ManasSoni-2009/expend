@@ -4,6 +4,7 @@ dist/
 dist-apk/
 android/app/src/main/assets/www/
 tsconfig.tsbuildinfo
+.firebase/
 
 # Keystores & credentials
 *.jks
