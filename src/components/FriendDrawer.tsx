@@ -15,6 +15,7 @@ import type {
   CurrencySymbol,
   FriendLedger,
   PeerFriendBalance,
+  ThemeId,
   ThemeMode,
 } from '../types/ledger';
 import { SPRING_SNAPPY } from '../design/motion';
@@ -31,6 +32,7 @@ interface FriendDrawerProps {
   ledger: FriendLedger | null;
   peerBalances?: PeerFriendBalance[];
   currency: CurrencySymbol;
+  themeId?: ThemeId;
   mode: ThemeMode;
   onClose: () => void;
   onSettle: (friendId: string, netBalance: number, partialAmount?: number, note?: string) => void;
@@ -44,6 +46,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
   ledger,
   peerBalances = [],
   currency,
+  themeId = 'electric-sage',
   mode,
   onClose,
   onSettle,
@@ -82,7 +85,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
     if (!ledger) return;
     try {
       const text = buildWhatsAppSummaryNote(ledger, currency);
-      const pngBase64 = renderFriendReceiptPngBase64(ledger, currency);
+      const pngBase64 = renderFriendReceiptPngBase64(ledger, currency, { themeId, mode });
       if (!pngBase64) {
         triggerHaptic('reject');
         onShowInfo('Unable to render receipt image');

@@ -2,9 +2,32 @@ import type {
   CircleSimplificationPlan,
   CurrencySymbol,
   FriendLedger,
+  ThemeId,
+  ThemeMode,
 } from '../types/ledger';
+import { getThemeTokens, type PaletteTokens } from '../design/tokens';
 import { formatCurrency } from './currency';
 import { formatRelativeDateLabel, getOpenCycleItems } from './ledger';
+
+export interface ReceiptThemeOptions {
+  themeId?: ThemeId;
+  mode?: ThemeMode;
+}
+
+function resolveReceiptTheme(options?: ReceiptThemeOptions): {
+  mode: ThemeMode;
+  tokens: PaletteTokens;
+} {
+  let mode: ThemeMode = options?.mode ?? 'dark';
+  if (!options?.mode && typeof document !== 'undefined') {
+    mode = document.documentElement.classList.contains('light') ? 'light' : 'dark';
+  }
+  const themeId: ThemeId = options?.themeId ?? 'electric-sage';
+  return {
+    mode,
+    tokens: getThemeTokens(themeId, mode),
+  };
+}
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -29,10 +52,12 @@ function drawExpendEmblem(
   x: number,
   y: number,
   size: number,
+  tokens: PaletteTokens,
+  mode: ThemeMode,
 ): void {
   ctx.save();
-  drawRoundedRect(ctx, x, y, size, size, size * 0.28);
-  ctx.fillStyle = '#0B0F0C';
+  drawRoundedRect(ctx, x, y, size, size, size * 0.3);
+  ctx.fillStyle = mode === 'dark' ? tokens.surfaceContainerHigh : tokens.onSurface;
   ctx.fill();
 
   const scale = size / 512;
@@ -40,11 +65,11 @@ function drawExpendEmblem(
   ctx.scale(scale, scale);
 
   ctx.beginPath();
-  ctx.arc(256, 256, 212, 0, Math.PI * 2);
-  ctx.fillStyle = '#142118';
+  ctx.arc(256, 256, 206, 0, Math.PI * 2);
+  ctx.fillStyle = mode === 'dark' ? tokens.primaryContainer : tokens.surfaceContainerHigh;
   ctx.fill();
 
-  // Upper Electric Sage arch + horizontal bridge
+  // Upper themed arch + horizontal bridge
   ctx.beginPath();
   ctx.moveTo(142, 222);
   ctx.bezierCurveTo(152, 154, 200, 120, 258, 120);
@@ -53,18 +78,18 @@ function drawExpendEmblem(
   ctx.lineTo(226, 258);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 60;
-  ctx.strokeStyle = '#B8F296';
+  ctx.lineWidth = 62;
+  ctx.strokeStyle = mode === 'dark' ? tokens.primary : '#FFFFFF';
   ctx.stroke();
 
-  // Lower Mint crescent sweep
+  // Lower accent crescent
   ctx.beginPath();
   ctx.moveTo(144, 294);
   ctx.bezierCurveTo(156, 354, 202, 392, 264, 392);
   ctx.bezierCurveTo(306, 392, 338, 376, 358, 352);
   ctx.lineCap = 'round';
-  ctx.lineWidth = 60;
-  ctx.strokeStyle = '#6CE4AF';
+  ctx.lineWidth = 62;
+  ctx.strokeStyle = mode === 'dark' ? tokens.collectFg : tokens.primaryContainer;
   ctx.stroke();
 
   ctx.restore();
@@ -84,204 +109,255 @@ function truncateText(
 }
 
 /**
- * Renders a crisp high-DPI PNG settlement math breakdown card for a single friend.
+ * Draws currency right-aligned with a smaller, optically muted currency glyph.
+ */
+function drawCoupledAmountRight(
+  ctx: CanvasRenderingContext2D,
+  currency: CurrencySymbol,
+  numericStr: string,
+  rightX: number,
+  baselineY: number,
+  color: string,
+  fontSize: number,
+): void {
+  ctx.save();
+  ctx.textAlign = 'right';
+  ctx.fillStyle = color;
+  ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText(numericStr, rightX, baselineY);
+  const digitsW = ctx.measureText(numericStr).width;
+
+  ctx.globalAlpha = 0.58;
+  ctx.font = `600 ${Math.round(fontSize * 0.58)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText(currency, rightX - digitsW - 4, baselineY - Math.round(fontSize * 0.14));
+  ctx.restore();
+}
+
+/**
+ * Renders a minimal, theme-matched matte M3 Expressive PNG breakdown receipt for a friend.
  */
 export function renderFriendReceiptPngBase64(
   ledger: FriendLedger,
   currency: CurrencySymbol,
+  theme?: ReceiptThemeOptions,
 ): string | null {
   if (typeof document === 'undefined') return null;
 
-  const items = getOpenCycleItems(ledger).slice(-14);
-  const { friend, netBalance, simplification } = ledger;
-  const hasMutualSummary =
-    Math.abs(netBalance) >= 0.01 &&
-    (simplification.mutualOffset > 0 || simplification.netSettledInCycle !== 0);
-
   try {
-    const width = 760;
-  const scale = 2;
-  const padX = 44;
-  const headerH = 152;
-  const rowH = 62;
-  const rowsBlockH = items.length > 0 ? items.length * rowH + 20 : 72;
-  const mathBoxH = hasMutualSummary ? 148 : 0;
-  const bannerH = 88;
-  const footerH = 64;
-  const height = headerH + rowsBlockH + mathBoxH + bannerH + footerH + 36;
+    const { mode, tokens } = resolveReceiptTheme(theme);
+    const hairline =
+      mode === 'dark' ? 'rgba(255, 255, 255, 0.065)' : 'rgba(17, 17, 20, 0.07)';
+    const cardRim =
+      mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 17, 20, 0.06)';
+    const heroBg =
+      mode === 'dark' ? tokens.surfaceContainerHigh : tokens.surfaceContainerLow;
+    const footerColor =
+      mode === 'dark' ? 'rgba(245, 245, 248, 0.36)' : 'rgba(17, 17, 20, 0.38)';
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width * scale;
-  canvas.height = height * scale;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
+    const allItems = getOpenCycleItems(ledger);
+    const items = allItems.slice(-8);
+    const extraCount = Math.max(0, allItems.length - items.length);
+    const { friend, netBalance, simplification } = ledger;
+    const hasOffsetStrip =
+      Math.abs(netBalance) >= 0.01 &&
+      (simplification.mutualOffset > 0 || simplification.netSettledInCycle !== 0);
 
-  ctx.scale(scale, scale);
+    const width = 680;
+    const scale = 2;
+    const cardMargin = 20;
+    const padX = 48;
+    const topBarH = 82;
+    const heroBoxH = 104;
+    const rowH = 52;
+    const rowsBlockH =
+      (items.length > 0 ? items.length * rowH : 54) + (extraCount > 0 ? 30 : 0);
+    const offsetStripH = hasOffsetStrip ? 56 : 0;
+    const footerH = 44;
+    const height =
+      cardMargin + topBarH + heroBoxH + 22 + rowsBlockH + offsetStripH + footerH + cardMargin;
 
-  // Warm Ceramic outer backdrop
-  ctx.fillStyle = '#F3F2F6';
-  ctx.fillRect(0, 0, width, height);
+    const canvas = document.createElement('canvas');
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
 
-  // Inner crisp white receipt card
-  drawRoundedRect(ctx, 20, 20, width - 40, height - 40, 28);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.strokeStyle = '#E6E5EC';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+    ctx.scale(scale, scale);
 
-  // Header brand + date
-  drawExpendEmblem(ctx, padX, 46, 46);
+    // Theme surface backdrop
+    ctx.fillStyle = tokens.surfaceDim;
+    ctx.fillRect(0, 0, width, height);
 
-  ctx.fillStyle = '#111114';
-  ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('expend', padX + 58, 66);
+    // Crisp matte receipt card
+    drawRoundedRect(
+      ctx,
+      cardMargin,
+      cardMargin,
+      width - cardMargin * 2,
+      height - cardMargin * 2,
+      28,
+    );
+    ctx.fillStyle = tokens.surfaceContainer;
+    ctx.fill();
+    ctx.strokeStyle = cardRim;
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
-  ctx.fillStyle = '#6A6A76';
-  ctx.font = '500 13px "Inter", system-ui, sans-serif';
-  ctx.fillText('Settlement math breakdown', padX + 58, 86);
+    // 1. Minimal Top Brand Bar
+    const topY = cardMargin + 26;
+    drawExpendEmblem(ctx, padX, topY, 30, tokens, mode);
 
-  const todayStr = new Date().toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#6A6A76';
-  ctx.font = '500 13px "Inter", system-ui, sans-serif';
-  ctx.fillText(todayStr, width - padX, 74);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = tokens.onSurface;
+    ctx.font = '800 17px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('expend', padX + 40, topY + 21);
 
-  // Counterparty title
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#111114';
-  ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(
-    truncateText(ctx, `You & ${friend.name}`, width - padX * 2),
-    padX,
-    136,
-  );
+    const shortDate = new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+    ctx.textAlign = 'right';
+    ctx.fillStyle = tokens.onSurfaceVariant;
+    ctx.font = '500 12.5px "Inter", system-ui, sans-serif';
+    ctx.fillText(shortDate, width - padX, topY + 20);
 
-  // Hairline divider
-  let y = headerH;
-  ctx.strokeStyle = '#ECEBF1';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(padX, y);
-  ctx.lineTo(width - padX, y);
-  ctx.stroke();
-
-  y += 18;
-
-  if (items.length === 0) {
-    ctx.fillStyle = '#6A6A76';
-    ctx.font = '500 15px "Inter", system-ui, sans-serif';
-    ctx.fillText('No pending entries in the current cycle.', padX, y + 32);
-    y += 72;
-  } else {
-    for (const item of items) {
-      const signedPositive = item.delta >= 0;
-      const amtText = `${signedPositive ? '+' : '−'}${formatCurrency(Math.abs(item.delta), currency)}`;
-
-      // Title
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#111114';
-      ctx.font = '600 16px "Inter", system-ui, sans-serif';
-      ctx.fillText(truncateText(ctx, item.title, width - padX * 2 - 150), padX, y + 22);
-
-      // Date + context subtitle
-      const ctxSub =
-        item.kind === 'settlement'
-          ? `${formatRelativeDateLabel(item.dateISO)} · Settlement`
-          : item.expenseType === 'friend_paid'
-            ? `${formatRelativeDateLabel(item.dateISO)} · ${friend.name} paid`
-            : `${formatRelativeDateLabel(item.dateISO)} · You paid`;
-      ctx.fillStyle = '#737380';
-      ctx.font = '500 13px "Inter", system-ui, sans-serif';
-      ctx.fillText(ctxSub, padX, y + 43);
-
-      // Right-aligned tabular signed delta
-      ctx.textAlign = 'right';
-      ctx.fillStyle = signedPositive ? '#158056' : '#C83E32';
-      ctx.font = '700 17px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(amtText, width - padX, y + 32);
-
-      y += rowH;
-    }
-  }
-
-  // Math Subtotal Box (when mutual offsets / partial settlements exist)
-  if (hasMutualSummary) {
-    y += 6;
-    drawRoundedRect(ctx, padX, y, width - padX * 2, 122, 18);
-    ctx.fillStyle = '#F5F4F8';
+    // 2. Concise Hero Net Block
+    const heroY = cardMargin + topBarH;
+    drawRoundedRect(ctx, padX, heroY, width - padX * 2, heroBoxH, 22);
+    ctx.fillStyle = heroBg;
     ctx.fill();
 
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#4A4A55';
-    ctx.font = '500 14px "Inter", system-ui, sans-serif';
-    ctx.fillText(`${friend.name} owes you`, padX + 18, y + 30);
-    ctx.fillText(`You owe ${friend.name}`, padX + 18, y + 58);
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#158056';
-    ctx.font = '700 15px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(`+${formatCurrency(simplification.grossOwedToMe, currency)}`, width - padX - 18, y + 30);
-
-    ctx.fillStyle = '#C83E32';
-    ctx.fillText(`−${formatCurrency(simplification.grossIOwe, currency)}`, width - padX - 18, y + 58);
-
-    ctx.strokeStyle = '#E0DFEA';
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(padX + 18, y + 76);
-    ctx.lineTo(width - padX - 18, y + 76);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    const isSettled = Math.abs(netBalance) < 0.005;
+    const isCollect = netBalance > 0;
+    const accentFg = isSettled
+      ? tokens.onSurfaceVariant
+      : isCollect
+        ? tokens.collectFg
+        : tokens.oweFg;
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#111114';
-    ctx.font = '700 15px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillStyle = tokens.onSurfaceVariant;
+    ctx.font = '500 13px "Inter", system-ui, sans-serif';
     ctx.fillText(
-      simplification.netSettledInCycle !== 0 ? 'Net balance (after partial)' : 'Net balance after offset',
-      padX + 18,
-      y + 104,
+      truncateText(
+        ctx,
+        `Tab with ${friend.name} · ${allItems.length} ${allItems.length === 1 ? 'entry' : 'entries'}`,
+        width - padX * 2 - 190,
+      ),
+      padX + 22,
+      heroY + 34,
     );
 
-    ctx.textAlign = 'right';
-    ctx.fillText(formatCurrency(Math.abs(netBalance), currency), width - padX - 18, y + 104);
+    const statusLine = isSettled
+      ? `All square with ${friend.name}`
+      : isCollect
+        ? `${friend.name} owes you`
+        : `You owe ${friend.name}`;
 
-    y += 142;
-  }
+    ctx.fillStyle = isSettled ? tokens.onSurface : accentFg;
+    ctx.font = '700 21px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(
+      truncateText(ctx, statusLine, width - padX * 2 - 200),
+      padX + 22,
+      heroY + 72,
+    );
 
-  // Bottom Final Summary Pill Banner
-  y += 8;
-  const isSettled = Math.abs(netBalance) < 0.005;
-  const isCollect = netBalance > 0;
-  drawRoundedRect(ctx, padX, y, width - padX * 2, 68, 20);
-  ctx.fillStyle = isSettled ? '#EDF1EE' : isCollect ? '#E7F7F0' : '#FDECEB';
-  ctx.fill();
+    const formattedHero = formatCurrency(Math.abs(netBalance), currency);
+    const numericHero = formattedHero.startsWith(currency)
+      ? formattedHero.slice(currency.length)
+      : formattedHero;
+    drawCoupledAmountRight(
+      ctx,
+      currency,
+      numericHero,
+      width - padX - 22,
+      heroY + 70,
+      isSettled ? tokens.onSurface : accentFg,
+      38,
+    );
 
-  const summaryTitle = isSettled
-    ? `All settled with ${friend.name}`
-    : isCollect
-      ? `${friend.name} owes you`
-      : `You owe ${friend.name}`;
+    // 3. Concise Itemized Rows (razor hairlines only)
+    let y = heroY + heroBoxH + 22;
 
-  ctx.textAlign = 'left';
-  ctx.fillStyle = isSettled ? '#111114' : isCollect ? '#0F5F40' : '#A62D23';
-  ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(summaryTitle, padX + 20, y + 41);
+    if (items.length === 0) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = tokens.onSurfaceVariant;
+      ctx.font = '500 14px "Inter", system-ui, sans-serif';
+      ctx.fillText('No pending items in this cycle.', padX + 4, y + 26);
+      y += 54;
+    } else {
+      items.forEach((item, idx) => {
+        if (idx > 0) {
+          ctx.strokeStyle = hairline;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(padX + 4, y);
+          ctx.lineTo(width - padX - 4, y);
+          ctx.stroke();
+        }
 
-  ctx.textAlign = 'right';
-  ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(formatCurrency(Math.abs(netBalance), currency), width - padX - 20, y + 42);
+        const signedPositive = item.delta >= 0;
+        const amtText = `${signedPositive ? '+' : '−'}${formatCurrency(Math.abs(item.delta), currency)}`;
+        const when = formatRelativeDateLabel(item.dateISO);
+        const who =
+          item.kind === 'settlement'
+            ? 'Settled'
+            : item.expenseType === 'friend_paid'
+              ? `${friend.name} paid`
+              : 'You paid';
 
-  // Subtle brand footer
-  y += 96;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#8C8C98';
-  ctx.font = '500 12px "Inter", system-ui, sans-serif';
-  ctx.fillText('Generated by expend · Personal spend & friend tabs, simplified', width / 2, y);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = tokens.onSurface;
+        ctx.font = '600 15px "Inter", system-ui, sans-serif';
+        ctx.fillText(truncateText(ctx, item.title, width - padX * 2 - 135), padX + 4, y + 22);
+
+        ctx.fillStyle = tokens.onSurfaceVariant;
+        ctx.font = '500 12px "Inter", system-ui, sans-serif';
+        ctx.fillText(`${when} · ${who}`, padX + 4, y + 40);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = signedPositive ? tokens.collectFg : tokens.oweFg;
+        ctx.font = '700 15.5px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText(amtText, width - padX - 4, y + 31);
+
+        y += rowH;
+      });
+
+      if (extraCount > 0) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = tokens.onSurfaceVariant;
+        ctx.font = '500 12px "Inter", system-ui, sans-serif';
+        ctx.fillText(`+${extraCount} earlier entries included in net`, padX + 4, y + 18);
+        y += 30;
+      }
+    }
+
+    // 4. Compact One-Line Offset Formula (only if mutual / partial math exists)
+    if (hasOffsetStrip) {
+      y += 8;
+      drawRoundedRect(ctx, padX, y, width - padX * 2, 40, 14);
+      ctx.fillStyle = heroBg;
+      ctx.fill();
+
+      const mathSummary =
+        simplification.netSettledInCycle !== 0
+          ? `After partial · Net ${formatCurrency(Math.abs(netBalance), currency)}`
+          : `+${formatCurrency(simplification.grossOwedToMe, currency)} owed  ·  −${formatCurrency(simplification.grossIOwe, currency)} you owe  =  ${formatCurrency(Math.abs(netBalance), currency)} net`;
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = tokens.onSurfaceVariant;
+      ctx.font = '600 12.5px "Inter", system-ui, sans-serif';
+      ctx.fillText(truncateText(ctx, mathSummary, width - padX * 2 - 24), width / 2, y + 25);
+
+      y += 48;
+    }
+
+    // 5. Minimal Brand Sign-off
+    y += 22;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = footerColor;
+    ctx.font = '500 11.5px "Inter", system-ui, sans-serif';
+    ctx.fillText('expend · Personal spend & friend tabs', width / 2, y);
 
     const dataUrl = canvas.toDataURL('image/png');
     return dataUrl && dataUrl.startsWith('data:image/png;base64,') ? dataUrl : null;
@@ -291,98 +367,151 @@ export function renderFriendReceiptPngBase64(
 }
 
 /**
- * Renders a crisp high-DPI PNG receipt card for Group Simplification transfers.
+ * Renders a minimal, theme-matched PNG receipt card for Group Simplification transfers.
  */
 export function renderCircleReceiptPngBase64(
   plan: CircleSimplificationPlan,
   currency: CurrencySymbol,
+  theme?: ReceiptThemeOptions,
 ): string | null {
   if (typeof document === 'undefined') return null;
 
   try {
-    const transfers = plan.simplifiedTransfers.slice(0, 12);
-  const width = 760;
-  const scale = 2;
-  const padX = 44;
-  const headerH = 152;
-  const rowH = 64;
-  const rowsH = Math.max(1, transfers.length) * rowH + 20;
-  const footerH = 92;
-  const height = headerH + rowsH + footerH + 32;
+    const { mode, tokens } = resolveReceiptTheme(theme);
+    const hairline =
+      mode === 'dark' ? 'rgba(255, 255, 255, 0.065)' : 'rgba(17, 17, 20, 0.07)';
+    const cardRim =
+      mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 17, 20, 0.06)';
+    const heroBg =
+      mode === 'dark' ? tokens.surfaceContainerHigh : tokens.surfaceContainerLow;
+    const footerColor =
+      mode === 'dark' ? 'rgba(245, 245, 248, 0.36)' : 'rgba(17, 17, 20, 0.38)';
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width * scale;
-  canvas.height = height * scale;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
+    const transfers = plan.simplifiedTransfers.slice(0, 10);
+    const width = 680;
+    const scale = 2;
+    const cardMargin = 20;
+    const padX = 48;
+    const topBarH = 82;
+    const heroBoxH = 92;
+    const rowH = 54;
+    const rowsBlockH = Math.max(1, transfers.length) * rowH;
+    const footerH = 44;
+    const height = cardMargin + topBarH + heroBoxH + 22 + rowsBlockH + footerH + cardMargin;
 
-  ctx.scale(scale, scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
 
-  ctx.fillStyle = '#F3F2F6';
-  ctx.fillRect(0, 0, width, height);
+    ctx.scale(scale, scale);
 
-  drawRoundedRect(ctx, 20, 20, width - 40, height - 40, 28);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.strokeStyle = '#E6E5EC';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+    ctx.fillStyle = tokens.surfaceDim;
+    ctx.fillRect(0, 0, width, height);
 
-  drawExpendEmblem(ctx, padX, 46, 46);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#111114';
-  ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('expend', padX + 58, 66);
+    drawRoundedRect(
+      ctx,
+      cardMargin,
+      cardMargin,
+      width - cardMargin * 2,
+      height - cardMargin * 2,
+      28,
+    );
+    ctx.fillStyle = tokens.surfaceContainer;
+    ctx.fill();
+    ctx.strokeStyle = cardRim;
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
-  ctx.fillStyle = '#6A6A76';
-  ctx.font = '500 13px "Inter", system-ui, sans-serif';
-  ctx.fillText('Group settle-up plan', padX + 58, 86);
+    // 1. Minimal Top Brand Bar
+    const topY = cardMargin + 26;
+    drawExpendEmblem(ctx, padX, topY, 30, tokens, mode);
 
-  ctx.fillStyle = '#111114';
-  ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(
-    plan.paymentsSaved > 0
-      ? `${plan.transfersBefore} tabs → ${plan.transfersAfter} payments`
-      : `${plan.transfersAfter} direct payments`,
-    padX,
-    134,
-  );
-
-  let y = headerH;
-  ctx.strokeStyle = '#ECEBF1';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(padX, y);
-  ctx.lineTo(width - padX, y);
-  ctx.stroke();
-
-  y += 18;
-  for (const tr of transfers) {
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#111114';
-    ctx.font = '700 16px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillStyle = tokens.onSurface;
+    ctx.font = '800 17px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('expend', padX + 40, topY + 21);
+
+    const shortDate = new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+    ctx.textAlign = 'right';
+    ctx.fillStyle = tokens.onSurfaceVariant;
+    ctx.font = '500 12.5px "Inter", system-ui, sans-serif';
+    ctx.fillText(shortDate, width - padX, topY + 20);
+
+    // 2. Concise Group Hero Summary
+    const heroY = cardMargin + topBarH;
+    drawRoundedRect(ctx, padX, heroY, width - padX * 2, heroBoxH, 22);
+    ctx.fillStyle = heroBg;
+    ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = tokens.onSurfaceVariant;
+    ctx.font = '500 13px "Inter", system-ui, sans-serif';
+    ctx.fillText('Group settle-up', padX + 22, heroY + 32);
+
+    ctx.fillStyle = tokens.onSurface;
+    ctx.font = '800 24px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(
-      truncateText(ctx, `${tr.fromName}  →  ${tr.toName}`, width - padX * 2 - 130),
-      padX,
-      y + 24,
+      plan.paymentsSaved > 0
+        ? `${plan.transfersBefore} tabs → ${plan.transfersAfter} payments`
+        : `${plan.transfersAfter} direct ${plan.transfersAfter === 1 ? 'payment' : 'payments'}`,
+      padX + 22,
+      heroY + 66,
     );
 
-    ctx.fillStyle = '#737380';
-    ctx.font = '500 13px "Inter", system-ui, sans-serif';
-    ctx.fillText(truncateText(ctx, tr.explanation, width - padX * 2 - 130), padX, y + 45);
+    if (plan.paymentsSaved > 0) {
+      const badgeLabel = `Saves ${plan.paymentsSaved}`;
+      ctx.font = '700 12.5px "Inter", system-ui, sans-serif';
+      const badgeW = ctx.measureText(badgeLabel).width + 24;
+      drawRoundedRect(ctx, width - padX - 22 - badgeW, heroY + 32, badgeW, 30, 15);
+      ctx.fillStyle = tokens.primaryContainer;
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = tokens.onPrimaryContainer;
+      ctx.fillText(badgeLabel, width - padX - 22 - badgeW / 2, heroY + 51);
+    }
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#158056';
-    ctx.font = '800 18px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(formatCurrency(tr.amount, currency), width - padX, y + 34);
-    y += rowH;
-  }
+    // 3. Concise Transfers List
+    let y = heroY + heroBoxH + 22;
+    transfers.forEach((tr, idx) => {
+      if (idx > 0) {
+        ctx.strokeStyle = hairline;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padX + 4, y);
+        ctx.lineTo(width - padX - 4, y);
+        ctx.stroke();
+      }
 
-  y += 28;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#8C8C98';
-  ctx.font = '500 12px "Inter", system-ui, sans-serif';
-  ctx.fillText('Generated by expend · Group simplification preserves net balances', width / 2, y);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = tokens.onSurface;
+      ctx.font = '700 15.5px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(
+        truncateText(ctx, `${tr.fromName}  →  ${tr.toName}`, width - padX * 2 - 120),
+        padX + 4,
+        y + 23,
+      );
+
+      ctx.fillStyle = tokens.onSurfaceVariant;
+      ctx.font = '500 12px "Inter", system-ui, sans-serif';
+      ctx.fillText(truncateText(ctx, tr.explanation, width - padX * 2 - 120), padX + 4, y + 41);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = tokens.collectFg;
+      ctx.font = '800 17px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(formatCurrency(tr.amount, currency), width - padX - 4, y + 32);
+      y += rowH;
+    });
+
+    y += 22;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = footerColor;
+    ctx.font = '500 11.5px "Inter", system-ui, sans-serif';
+    ctx.fillText('expend · Balances preserved cleanly', width / 2, y);
 
     const dataUrl = canvas.toDataURL('image/png');
     return dataUrl && dataUrl.startsWith('data:image/png;base64,') ? dataUrl : null;

@@ -13,8 +13,8 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '1.1.5',
-  versionCode: 7,
+  version: '1.1.6',
+  versionCode: 8,
   githubRepo: 'ManasSoni-2009/expend',
 } as const;
 

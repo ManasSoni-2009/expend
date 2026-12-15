@@ -2,6 +2,12 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.6] — 2026-12-15
+
+### Minimal Theme-Matched Receipt Cards
+- Redesigned shared friend breakdown (`renderFriendReceiptPngBase64`) and group settle-up (`renderCircleReceiptPngBase64`) PNG receipt cards to mirror the active Material 3 Expressive theme (`themeId` + Dark/Light mode), matte container hierarchy, optically coupled currency symbols, top hero balance summary, concise 1-line offset summary, and razor-thin hairline dividers.
+- Updated `docs/screenshots/receipt-breakdown.png` and `docs/screenshots/receipt-group.png` with refreshed theme-matched renders, and bumped release version to `v1.1.6` (`versionCode = 8`).
+
 ## [v1.1.5] — 2026-12-15
 
 ### Android WebView Share Receiver Fix & Smart Startup / Manual Updater

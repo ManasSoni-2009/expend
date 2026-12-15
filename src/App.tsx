@@ -470,6 +470,7 @@ export function App() {
             : []
         }
         currency={state.settings.currency}
+        themeId={state.settings.themeId}
         mode={state.settings.mode}
         onClose={handleCloseFriend}
         onSettle={handleSettleFriend}
@@ -484,6 +485,8 @@ export function App() {
         circlePlan={circleSimplification}
         smartOffsetPlan={smartOffsetPlan}
         currency={state.settings.currency}
+        themeId={state.settings.themeId}
+        mode={state.settings.mode}
         onClose={handleCloseSimplify}
         onApplyCircleRewrite={applyCircleRewrite}
         onSettleTransfer={settleTransfer}

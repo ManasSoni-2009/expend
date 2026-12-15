@@ -5,6 +5,8 @@ import type {
   CircleSimplificationPlan,
   CurrencySymbol,
   SmartOffsetPlan,
+  ThemeId,
+  ThemeMode,
 } from '../types/ledger';
 import { SPRING_SNAPPY } from '../design/motion';
 import { getGroupedCardRadiusClass } from '../design/tokens';
@@ -20,6 +22,8 @@ interface CircleSimplifySheetProps {
   circlePlan: CircleSimplificationPlan;
   smartOffsetPlan: SmartOffsetPlan;
   currency: CurrencySymbol;
+  themeId?: ThemeId;
+  mode?: ThemeMode;
   onClose: () => void;
   onApplyCircleRewrite: () => void;
   onSettleTransfer: (fromId: string, toId: string, amount: number, note?: string) => void;
@@ -34,6 +38,8 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
   circlePlan,
   smartOffsetPlan,
   currency,
+  themeId = 'electric-sage',
+  mode = 'dark',
   onClose,
   onApplyCircleRewrite,
   onSettleTransfer,
@@ -66,7 +72,7 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
   const handleSharePlan = async () => {
     try {
       const text = buildCirclePlanShareText(circlePlan, currency);
-      const pngBase64 = renderCircleReceiptPngBase64(circlePlan, currency);
+      const pngBase64 = renderCircleReceiptPngBase64(circlePlan, currency, { themeId, mode });
       if (!pngBase64) {
         triggerHaptic('reject');
         onShowInfo('Unable to render group receipt image');
