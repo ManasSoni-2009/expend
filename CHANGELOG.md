@@ -2,6 +2,14 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.3] — 2026-12-15
+
+### Share Button Responsiveness & Android Receipt Share Fix
+- Fixed unresponsive **Share** (`Share breakdown receipt`), **Settle**, **Partial**, and **Copy** taps inside `FriendDrawer` where the parent sheet's touch-drag listener intercepted finger taps before button clicks could fire.
+- Hardened `shareReceiptWithImage` (`receiptImage.ts`) with safe Canvas PNG error guards and automatic fallback to native `ExpendNativeBridge.shareText` if image rendering fails.
+- Improved Android `MainActivity.shareImageWithText` + `ExpendShareProvider` (`getStreamTypes("image/png")`, fresh timestamped receipt files under `cache/share/`, chooser URI read grant flags, and UI-thread exception fallback to plain-text share).
+- Bumped release version to `v1.1.3` (`versionCode = 5`).
+
 ## [v1.1.2] — 2026-12-15
 
 ### Reliable Android Google Sign-In via Firebase Hosting OAuth Bridge

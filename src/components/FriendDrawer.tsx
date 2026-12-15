@@ -80,20 +80,24 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
 
   const handleNativeShare = async () => {
     if (!ledger) return;
-    const text = buildWhatsAppSummaryNote(ledger, currency);
-    const pngBase64 = renderFriendReceiptPngBase64(ledger, currency);
-    const slug = ledger.friend.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const result = await shareReceiptWithImage({
-      title: `expend · ${ledger.friend.name}`,
-      text,
-      pngBase64,
-      filename: `expend-${slug || 'friend'}-breakdown.png`,
-    });
-    triggerHaptic('confirm');
-    if (result === 'downloaded') {
-      onShowInfo('Receipt image saved & summary copied');
-    } else if (result === 'copied') {
-      onShowInfo('Breakdown summary copied');
+    try {
+      const text = buildWhatsAppSummaryNote(ledger, currency);
+      const pngBase64 = renderFriendReceiptPngBase64(ledger, currency);
+      const slug = ledger.friend.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const result = await shareReceiptWithImage({
+        title: `expend · ${ledger.friend.name}`,
+        text,
+        pngBase64,
+        filename: `expend-${slug || 'friend'}-breakdown.png`,
+      });
+      triggerHaptic('confirm');
+      if (result === 'downloaded') {
+        onShowInfo('Receipt image saved & summary copied');
+      } else if (result === 'copied') {
+        onShowInfo('Breakdown summary copied');
+      }
+    } catch {
+      await handleCopyNote();
     }
   };
 
@@ -118,65 +122,67 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
         >
           {(dragControls) => (
             <>
-              {/* Draggable Centered Hero Header */}
-              <div
-                onPointerDown={(e) => dragControls.start(e)}
-                className="relative px-5 pt-3 pb-4 shrink-0 touch-none select-none cursor-grab active:cursor-grabbing"
-              >
-                <div className="w-10 h-1 rounded-full matte-handle mx-auto mb-5" aria-hidden="true" />
-
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.92 }}
-                  transition={SPRING_SNAPPY}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => {
-                    triggerHaptic('tick');
-                    onClose();
-                  }}
-                  aria-label="Close friend details"
-                  className="absolute top-4 right-5 w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </motion.button>
-
-              {/* Header Avatar (Circular flat tone) */}
-              <div className="flex flex-col items-center text-center">
+              {/* Draggable Centered Hero Header (buttons below sit outside drag capture) */}
+              <div className="relative px-5 pt-3 pb-4 shrink-0">
                 <div
-                  className="w-14 h-14 rounded-full flex items-center justify-center font-display font-bold text-[22px]"
-                  style={getFriendAvatarStyle(ledger.friend.colorToken, mode)}
+                  onPointerDown={(e) => dragControls.start(e)}
+                  className="touch-none select-none cursor-grab active:cursor-grabbing"
                 >
-                  {ledger.friend.name.charAt(0).toUpperCase()}
+                  <div className="w-10 h-1 rounded-full matte-handle mx-auto mb-5" aria-hidden="true" />
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.92 }}
+                    transition={SPRING_SNAPPY}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => {
+                      triggerHaptic('tick');
+                      onClose();
+                    }}
+                    aria-label="Close friend details"
+                    className="absolute top-4 right-5 w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </motion.button>
+
+                  {/* Header Avatar (Circular flat tone) */}
+                  <div className="flex flex-col items-center text-center">
+                    <div
+                      className="w-14 h-14 rounded-full flex items-center justify-center font-display font-bold text-[22px]"
+                      style={getFriendAvatarStyle(ledger.friend.colorToken, mode)}
+                    >
+                      {ledger.friend.name.charAt(0).toUpperCase()}
+                    </div>
+
+                    <h2
+                      id="friend-drawer-title"
+                      className="font-display font-bold text-[22px] tracking-[-0.02em] leading-tight text-[var(--md-on-surface)] mt-3 mb-0"
+                    >
+                      {ledger.friend.name}
+                    </h2>
+
+                    <div className="mt-1.5 text-[14.5px] font-semibold">
+                      {ledger.status === 'to_pay' ? (
+                        <span style={{ color: 'var(--md-owe-fg)' }}>
+                          You owe {ledger.friend.name}{' '}
+                          <AnimatedAmount value={Math.abs(ledger.netBalance)} currency={currency} />
+                        </span>
+                      ) : ledger.status === 'to_collect' ? (
+                        <span style={{ color: 'var(--md-collect-fg)' }}>
+                          {ledger.friend.name} owes you{' '}
+                          <AnimatedAmount value={ledger.netBalance} currency={currency} />
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--md-collect-fg)' }}>
+                          Square · No open balance
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                <h2
-                  id="friend-drawer-title"
-                  className="font-display font-bold text-[22px] tracking-[-0.02em] leading-tight text-[var(--md-on-surface)] mt-3 mb-0"
-                >
-                  {ledger.friend.name}
-                </h2>
-
-                <div className="mt-1.5 text-[14.5px] font-semibold">
-                  {ledger.status === 'to_pay' ? (
-                    <span style={{ color: 'var(--md-owe-fg)' }}>
-                      You owe {ledger.friend.name}{' '}
-                      <AnimatedAmount value={Math.abs(ledger.netBalance)} currency={currency} />
-                    </span>
-                  ) : ledger.status === 'to_collect' ? (
-                    <span style={{ color: 'var(--md-collect-fg)' }}>
-                      {ledger.friend.name} owes you{' '}
-                      <AnimatedAmount value={ledger.netBalance} currency={currency} />
-                    </span>
-                  ) : (
-                    <span style={{ color: 'var(--md-collect-fg)' }}>
-                      Square · No open balance
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Clean Expressive Action Bar */}
-              <div className="mt-5 flex items-center justify-center gap-1.5">
+                {/* Clean Expressive Action Bar (Never intercepts tap for sheet drag) */}
+                <div className="mt-5 flex items-center justify-center gap-1.5">
                 {ledger.status !== 'settled' && (
                   <>
                     <motion.button

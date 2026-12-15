@@ -58,6 +58,17 @@ public class ExpendShareProvider extends ContentProvider {
     }
 
     @Override
+    public String[] getStreamTypes(Uri uri, String mimeTypeFilter) {
+        if (mimeTypeFilter == null || mimeTypeFilter.isEmpty()
+            || "*/*".equals(mimeTypeFilter)
+            || "image/*".equals(mimeTypeFilter)
+            || "image/png".equals(mimeTypeFilter)) {
+            return new String[]{"image/png"};
+        }
+        return super.getStreamTypes(uri, mimeTypeFilter);
+    }
+
+    @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
         try {
             File file = resolveShareFile(uri);

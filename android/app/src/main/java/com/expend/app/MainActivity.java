@@ -1161,23 +1161,44 @@ public class MainActivity extends Activity {
                     cleanB64 = pngBase64.substring(comma + 1);
                 }
                 byte[] imgBytes = Base64.decode(cleanB64, Base64.DEFAULT);
+                if (imgBytes == null || imgBytes.length == 0) {
+                    shareText(title, text);
+                    return;
+                }
                 File shareDir = new File(getCacheDir(), "share");
                 if (!shareDir.exists()) shareDir.mkdirs();
-                File outFile = new File(shareDir, "expend-breakdown.png");
+                File[] stale = shareDir.listFiles();
+                if (stale != null) {
+                    for (File f : stale) {
+                        if (f.isFile()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            f.delete();
+                        }
+                    }
+                }
+                String fileName = "expend-receipt-" + System.currentTimeMillis() + ".png";
+                File outFile = new File(shareDir, fileName);
                 try (FileOutputStream fos = new FileOutputStream(outFile)) {
                     fos.write(imgBytes);
+                    fos.flush();
                 }
-                Uri contentUri = Uri.parse("content://" + ExpendShareProvider.AUTHORITY + "/expend-breakdown.png");
+                Uri contentUri = Uri.parse("content://" + ExpendShareProvider.AUTHORITY + "/" + fileName);
 
                 runOnUiThread(() -> {
-                    Intent sendIntent = new Intent(Intent.ACTION_SEND);
-                    sendIntent.setType("image/png");
-                    sendIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
-                    sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
-                    sendIntent.putExtra(Intent.EXTRA_TEXT, text);
-                    sendIntent.setClipData(ClipData.newRawUri(title, contentUri));
-                    sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    startActivity(Intent.createChooser(sendIntent, title));
+                    try {
+                        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                        sendIntent.setType("image/png");
+                        sendIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+                        sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
+                        sendIntent.putExtra(Intent.EXTRA_TEXT, text);
+                        sendIntent.setClipData(ClipData.newRawUri(title, contentUri));
+                        sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        Intent chooser = Intent.createChooser(sendIntent, title);
+                        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(chooser);
+                    } catch (Exception uiErr) {
+                        shareText(title, text);
+                    }
                 });
             } catch (Exception e) {
                 shareText(title, text);

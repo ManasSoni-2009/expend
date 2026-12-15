@@ -64,17 +64,23 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
   };
 
   const handleSharePlan = async () => {
-    const text = buildCirclePlanShareText(circlePlan, currency);
-    const pngBase64 = renderCircleReceiptPngBase64(circlePlan, currency);
-    const result = await shareReceiptWithImage({
-      title: 'expend · Group settle-up',
-      text,
-      pngBase64,
-      filename: 'expend-group-settle-up.png',
-    });
-    triggerHaptic('confirm');
-    if (result === 'downloaded') {
-      onShowInfo('Group receipt image saved & copied');
+    try {
+      const text = buildCirclePlanShareText(circlePlan, currency);
+      const pngBase64 = renderCircleReceiptPngBase64(circlePlan, currency);
+      const result = await shareReceiptWithImage({
+        title: 'expend · Group settle-up',
+        text,
+        pngBase64,
+        filename: 'expend-group-settle-up.png',
+      });
+      triggerHaptic('confirm');
+      if (result === 'downloaded') {
+        onShowInfo('Group receipt image saved & copied');
+      } else if (result === 'copied') {
+        onShowInfo('Group settle-up copied');
+      }
+    } catch {
+      await handleCopyPlan();
     }
   };
 
