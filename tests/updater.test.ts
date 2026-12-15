@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   compareSemver,
   formatReleaseBytes,
+  isReleaseNewerThan,
+  normalizeCachedReleaseForInstalled,
   parseGitHubReleasePayload,
 } from '../src/engine/updater';
 
@@ -51,5 +53,35 @@ describe('GitHub Releases Auto-Updater Engine', () => {
       'example/expend',
     );
     expect(same.isUpdateAvailable).toBe(false);
+  });
+
+  it('clears stale cached update flags once installed version reaches or exceeds release version', () => {
+    const staleCached = parseGitHubReleasePayload(
+      {
+        tag_name: 'v1.1.3',
+        name: 'expend v1.1.3',
+        body: 'Bug fixes',
+        assets: [
+          {
+            name: 'expend-v1.1.3.apk',
+            browser_download_url: 'https://example.com/expend-v1.1.3.apk',
+            size: 4000000,
+          },
+        ],
+      },
+      '1.1.2',
+      'example/expend',
+    );
+
+    expect(staleCached.isUpdateAvailable).toBe(true);
+    expect(isReleaseNewerThan(staleCached, '1.1.2')).toBe(true);
+
+    const afterUpgradeSame = normalizeCachedReleaseForInstalled(staleCached, '1.1.3');
+    expect(afterUpgradeSame?.isUpdateAvailable).toBe(false);
+    expect(isReleaseNewerThan(afterUpgradeSame, '1.1.3')).toBe(false);
+
+    const afterUpgradeNewer = normalizeCachedReleaseForInstalled(staleCached, '1.1.4');
+    expect(afterUpgradeNewer?.isUpdateAvailable).toBe(false);
+    expect(isReleaseNewerThan(afterUpgradeNewer, '1.1.4')).toBe(false);
   });
 });

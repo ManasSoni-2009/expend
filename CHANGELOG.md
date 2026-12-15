@@ -2,6 +2,15 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.4] — 2026-12-15
+
+### Visual Receipt Share Fix & Post-Update Cache Reset
+- Fixed `Share receipt image` inside `FriendDrawer` and `CircleSimplifySheet` so tapping Share always renders and attaches the generated breakdown PNG receipt via Android Sharesheet instead of falling back to Copy or displaying an ambiguous icon beside Copy.
+- Hardened `MainActivity.shareImageWithText` + `ExpendShareProvider` (`ClipData.newUri` ContentResolver MIME type propagation, `openAssetFile`, and `mime_type` query support) for Android 14/15 Sharesheet image previews.
+- Fixed stale **"Update available"** badge/banner persisting after upgrading the APK (`useAppUpdater`, `updater.ts`, `UpdateSheet`, and native `MainActivity` notification tray cleanup on new `versionCode` launch).
+- Upgraded `AndroidManifest.xml` to `singleTask` launch mode and added focus-resume native session sync in `useCloudSync` for smoother return from Firebase Google Sign-In (`expend-ef2a8.firebaseapp.com/mobile-auth.html`).
+- Bumped release version to `v1.1.4` (`versionCode = 6`).
+
 ## [v1.1.3] — 2026-12-15
 
 ### Share Button Responsiveness & Android Receipt Share Fix

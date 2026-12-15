@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SURFACE_HEX = "surface_hex";
     private static final String KEY_IS_LIGHT = "is_light";
     private static final String KEY_LAST_NOTIFIED_TAG = "last_notified_release_tag";
+    private static final String KEY_LAST_LAUNCHED_VERSION_CODE = "last_launched_version_code";
 
     private static final String OAUTH_REDIRECT_URI = "com.expend.app:/oauth2redirect";
     private static final String DRIVE_BACKUP_NAME = "expend-cloud-sync-v1.json";
@@ -103,6 +104,19 @@ public class MainActivity extends Activity {
         captureLaunchIntent(getIntent());
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        long currentVersionCode = getInstalledVersionCode();
+        long prevVersionCode = prefs.getLong(KEY_LAST_LAUNCHED_VERSION_CODE, 0L);
+        if (currentVersionCode > prevVersionCode) {
+            prefs.edit()
+                .remove(KEY_LAST_NOTIFIED_TAG)
+                .putLong(KEY_LAST_LAUNCHED_VERSION_CODE, currentVersionCode)
+                .apply();
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.cancel(NOTIF_UPDATE_AVAILABLE);
+                nm.cancel(NOTIF_UPDATE_PROGRESS);
+            }
+        }
         if (!prefs.contains(KEY_SURFACE_HEX)) {
             SharedPreferences legacy = getSharedPreferences(LEGACY_PREFS_NAME, MODE_PRIVATE);
             if (legacy.contains(KEY_SURFACE_HEX)) {
@@ -274,6 +288,10 @@ public class MainActivity extends Activity {
             }
         } else if (status == PackageInstaller.STATUS_SUCCESS) {
             cancelProgressNotification();
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.cancel(NOTIF_UPDATE_AVAILABLE);
+            }
             emitUpdateEvent("installed", 100, null, null);
         } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
             cancelProgressNotification();
@@ -1151,7 +1169,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void shareImageWithText(String title, String text, String pngBase64) {
             if (pngBase64 == null || pngBase64.isEmpty()) {
-                shareText(title, text);
+                runOnUiThread(() -> Toast.makeText(
+                    MainActivity.this,
+                    "Unable to generate receipt image",
+                    Toast.LENGTH_SHORT
+                ).show());
                 return;
             }
             try {
@@ -1162,7 +1184,11 @@ public class MainActivity extends Activity {
                 }
                 byte[] imgBytes = Base64.decode(cleanB64, Base64.DEFAULT);
                 if (imgBytes == null || imgBytes.length == 0) {
-                    shareText(title, text);
+                    runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "Receipt image was empty",
+                        Toast.LENGTH_SHORT
+                    ).show());
                     return;
                 }
                 File shareDir = new File(getCacheDir(), "share");
@@ -1182,6 +1208,14 @@ public class MainActivity extends Activity {
                     fos.write(imgBytes);
                     fos.flush();
                 }
+                if (!outFile.exists() || outFile.length() == 0) {
+                    runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "Unable to write receipt image",
+                        Toast.LENGTH_SHORT
+                    ).show());
+                    return;
+                }
                 Uri contentUri = Uri.parse("content://" + ExpendShareProvider.AUTHORITY + "/" + fileName);
 
                 runOnUiThread(() -> {
@@ -1189,19 +1223,31 @@ public class MainActivity extends Activity {
                         Intent sendIntent = new Intent(Intent.ACTION_SEND);
                         sendIntent.setType("image/png");
                         sendIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
-                        sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
-                        sendIntent.putExtra(Intent.EXTRA_TEXT, text);
-                        sendIntent.setClipData(ClipData.newRawUri(title, contentUri));
+                        if (title != null && !title.isEmpty()) {
+                            sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
+                        }
+                        if (text != null && !text.isEmpty()) {
+                            sendIntent.putExtra(Intent.EXTRA_TEXT, text);
+                        }
+                        sendIntent.setClipData(ClipData.newUri(getContentResolver(), title, contentUri));
                         sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         Intent chooser = Intent.createChooser(sendIntent, title);
                         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         startActivity(chooser);
                     } catch (Exception uiErr) {
-                        shareText(title, text);
+                        Toast.makeText(
+                            MainActivity.this,
+                            "No app available to share image",
+                            Toast.LENGTH_SHORT
+                        ).show();
                     }
                 });
             } catch (Exception e) {
-                shareText(title, text);
+                runOnUiThread(() -> Toast.makeText(
+                    MainActivity.this,
+                    "Unable to prepare receipt image",
+                    Toast.LENGTH_SHORT
+                ).show());
             }
         }
 

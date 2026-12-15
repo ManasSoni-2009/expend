@@ -3,6 +3,7 @@ package com.expend.app;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
@@ -49,6 +50,12 @@ public class ExpendShareProvider extends ContentProvider {
     }
 
     @Override
+    public AssetFileDescriptor openAssetFile(Uri uri, String mode) throws FileNotFoundException {
+        ParcelFileDescriptor pfd = openFile(uri, mode);
+        return new AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH);
+    }
+
+    @Override
     public String getType(Uri uri) {
         String name = uri != null ? uri.getLastPathSegment() : null;
         if (name != null && name.endsWith(".png")) {
@@ -82,6 +89,10 @@ public class ExpendShareProvider extends ContentProvider {
                     row[i] = file.getName();
                 } else if (OpenableColumns.SIZE.equals(cols[i])) {
                     row[i] = file.length();
+                } else if ("mime_type".equals(cols[i])) {
+                    row[i] = getType(uri);
+                } else if ("_data".equals(cols[i])) {
+                    row[i] = file.getAbsolutePath();
                 }
             }
             cursor.addRow(row);

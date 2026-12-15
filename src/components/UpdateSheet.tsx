@@ -11,7 +11,12 @@ import {
 import { APP_BRAND } from '../config/release';
 import { SPRING_EXPRESSIVE, SPRING_SNAPPY } from '../design/motion';
 import { triggerHaptic } from '../design/haptics';
-import { formatReleaseBytes, type ReleaseInfo, type UpdatePhase } from '../engine/updater';
+import {
+  formatReleaseBytes,
+  isReleaseNewerThan,
+  type ReleaseInfo,
+  type UpdatePhase,
+} from '../engine/updater';
 import { MotionSheet } from './MotionSheet';
 
 interface UpdateSheetProps {
@@ -82,7 +87,7 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
   onRequestNotifyPermission,
 }) => {
   const isBusy = phase === 'checking' || phase === 'downloading' || phase === 'installing';
-  const hasUpdate = Boolean(release?.isUpdateAvailable);
+  const hasUpdate = isReleaseNewerThan(release, appDetails.versionName);
   const changelog = release ? cleanChangelogLines(release.body) : [];
   const sizeStr = release ? formatReleaseBytes(release.apkSizeBytes) : '';
 

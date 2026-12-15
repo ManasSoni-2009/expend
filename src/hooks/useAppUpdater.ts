@@ -3,6 +3,8 @@ import { getReleasesPageUrl, resolveReleaseRepo } from '../config/release';
 import {
   fetchLatestReleaseWeb,
   getInstalledAppDetails,
+  isReleaseNewerThan,
+  normalizeCachedReleaseForInstalled,
   type NativeUpdateEventPayload,
   type ReleaseInfo,
   type UpdatePhase,
@@ -12,6 +14,8 @@ import { triggerHaptic } from '../design/haptics';
 const KEY_LAST_CHECKED = 'expend_update_last_checked';
 const KEY_CACHED_RELEASE = 'expend_cached_release';
 const KEY_DISMISSED_TAG = 'expend_dismissed_release_tag';
+const KEY_LAST_INSTALLED_VERSION = 'expend_last_installed_version';
+const KEY_LAST_INSTALLED_CODE = 'expend_last_installed_code';
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 declare global {
@@ -41,8 +45,30 @@ export function useAppUpdater({
 
   const [release, setRelease] = useState<ReleaseInfo | null>(() => {
     try {
+      const current = getInstalledAppDetails();
+      const prevVer = window.localStorage.getItem(KEY_LAST_INSTALLED_VERSION);
+      const prevCode = window.localStorage.getItem(KEY_LAST_INSTALLED_CODE);
+      const upgraded =
+        (prevVer !== null && prevVer !== current.versionName) ||
+        (prevCode !== null && prevCode !== String(current.versionCode));
+
+      if (upgraded) {
+        window.localStorage.removeItem(KEY_CACHED_RELEASE);
+        window.localStorage.removeItem(KEY_LAST_CHECKED);
+        window.localStorage.removeItem(KEY_DISMISSED_TAG);
+        window.localStorage.setItem(KEY_LAST_INSTALLED_VERSION, current.versionName);
+        window.localStorage.setItem(KEY_LAST_INSTALLED_CODE, String(current.versionCode));
+        return null;
+      }
+
+      if (prevVer === null || prevCode === null) {
+        window.localStorage.setItem(KEY_LAST_INSTALLED_VERSION, current.versionName);
+        window.localStorage.setItem(KEY_LAST_INSTALLED_CODE, String(current.versionCode));
+      }
+
       const raw = window.localStorage.getItem(KEY_CACHED_RELEASE);
-      return raw ? (JSON.parse(raw) as ReleaseInfo) : null;
+      if (!raw) return null;
+      return normalizeCachedReleaseForInstalled(JSON.parse(raw) as ReleaseInfo, current.versionName);
     } catch {
       return null;
     }
@@ -85,16 +111,47 @@ export function useAppUpdater({
       }
 
       if (payload.release) {
-        setRelease(payload.release);
+        const latestDetails = getInstalledAppDetails();
+        setAppDetails(latestDetails);
+        const normalized = normalizeCachedReleaseForInstalled(
+          payload.release,
+          latestDetails.versionName,
+        );
+        setRelease(normalized);
+        if (normalized && !normalized.isUpdateAvailable && payload.phase === 'available') {
+          setPhase('up_to_date');
+        }
         const now = new Date().toISOString();
         setLastCheckedAt(now);
         try {
-          window.localStorage.setItem(KEY_CACHED_RELEASE, JSON.stringify(payload.release));
+          if (normalized) {
+            window.localStorage.setItem(KEY_CACHED_RELEASE, JSON.stringify(normalized));
+          }
           window.localStorage.setItem(KEY_LAST_CHECKED, now);
         } catch {
           // Ignore quota issues
         }
+      } else if (payload.phase === 'installed') {
+        const latestDetails = getInstalledAppDetails();
+        setAppDetails(latestDetails);
+        setRelease((prev) =>
+          normalizeCachedReleaseForInstalled(prev, latestDetails.versionName),
+        );
+        try {
+          window.localStorage.removeItem(KEY_CACHED_RELEASE);
+          window.localStorage.removeItem(KEY_LAST_CHECKED);
+          window.localStorage.removeItem(KEY_DISMISSED_TAG);
+          window.localStorage.setItem(KEY_LAST_INSTALLED_VERSION, latestDetails.versionName);
+          window.localStorage.setItem(KEY_LAST_INSTALLED_CODE, String(latestDetails.versionCode));
+        } catch {
+          // Ignore storage issues
+        }
       } else if (payload.phase === 'up_to_date') {
+        const latestDetails = getInstalledAppDetails();
+        setAppDetails(latestDetails);
+        setRelease((prev) =>
+          normalizeCachedReleaseForInstalled(prev, latestDetails.versionName),
+        );
         const now = new Date().toISOString();
         setLastCheckedAt(now);
         try {
@@ -202,6 +259,43 @@ export function useAppUpdater({
     [notificationsEnabled, onShowInfo],
   );
 
+  // Re-validate installed version whenever the app foregrounds (e.g. immediately after APK upgrade)
+  useEffect(() => {
+    const syncInstalledState = () => {
+      const latest = getInstalledAppDetails();
+      setAppDetails(latest);
+      setRelease((prev) => normalizeCachedReleaseForInstalled(prev, latest.versionName));
+      try {
+        const prevVer = window.localStorage.getItem(KEY_LAST_INSTALLED_VERSION);
+        const prevCode = window.localStorage.getItem(KEY_LAST_INSTALLED_CODE);
+        if (
+          (prevVer && prevVer !== latest.versionName) ||
+          (prevCode && prevCode !== String(latest.versionCode))
+        ) {
+          window.localStorage.removeItem(KEY_CACHED_RELEASE);
+          window.localStorage.removeItem(KEY_LAST_CHECKED);
+          window.localStorage.removeItem(KEY_DISMISSED_TAG);
+          setLastCheckedAt(null);
+          setPhase('up_to_date');
+        }
+        window.localStorage.setItem(KEY_LAST_INSTALLED_VERSION, latest.versionName);
+        window.localStorage.setItem(KEY_LAST_INSTALLED_CODE, String(latest.versionCode));
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncInstalledState();
+    };
+    window.addEventListener('focus', syncInstalledState);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', syncInstalledState);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
   // Subtle delayed background check on app launch (respects 6h interval & user opt-out)
   useEffect(() => {
     if (!autoCheckEnabled) return;
@@ -274,7 +368,7 @@ export function useAppUpdater({
     }
   }, [release?.tagName]);
 
-  const hasUpdate = Boolean(release?.isUpdateAvailable);
+  const hasUpdate = isReleaseNewerThan(release, appDetails.versionName);
   const showBanner = hasUpdate && release?.tagName !== dismissedTag;
 
   return {

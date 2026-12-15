@@ -83,6 +83,11 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
     try {
       const text = buildWhatsAppSummaryNote(ledger, currency);
       const pngBase64 = renderFriendReceiptPngBase64(ledger, currency);
+      if (!pngBase64) {
+        triggerHaptic('reject');
+        onShowInfo('Unable to render receipt image');
+        return;
+      }
       const slug = ledger.friend.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
       const result = await shareReceiptWithImage({
         title: `expend · ${ledger.friend.name}`,
@@ -90,14 +95,15 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
         pngBase64,
         filename: `expend-${slug || 'friend'}-breakdown.png`,
       });
-      triggerHaptic('confirm');
-      if (result === 'downloaded') {
-        onShowInfo('Receipt image saved & summary copied');
-      } else if (result === 'copied') {
-        onShowInfo('Breakdown summary copied');
+      if (result === 'shared') {
+        triggerHaptic('confirm');
+      } else if (result === 'downloaded') {
+        triggerHaptic('confirm');
+        onShowInfo('Receipt image saved');
       }
     } catch {
-      await handleCopyNote();
+      triggerHaptic('reject');
+      onShowInfo('Unable to open share sheet for receipt');
     }
   };
 
@@ -182,72 +188,78 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                 </div>
 
                 {/* Clean Expressive Action Bar (Never intercepts tap for sheet drag) */}
-                <div className="mt-5 flex items-center justify-center gap-1.5">
-                {ledger.status !== 'settled' && (
-                  <>
+                <div className="mt-5 flex flex-col gap-2.5">
+                  {ledger.status !== 'settled' && (
+                    <div className="flex items-center gap-2">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96, borderRadius: '18px' }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => onSettle(ledger.friend.id, ledger.netBalance)}
+                        className="primary-solid-btn flex-1 min-h-[48px] px-4 rounded-full font-display font-bold text-[14px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
+                        <span>Settle {formatCurrency(Math.abs(ledger.netBalance), currency)}</span>
+                      </motion.button>
+
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          setPartialOpen((v) => !v);
+                        }}
+                        className="min-h-[48px] px-4 rounded-full font-semibold text-[13.5px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                        style={{
+                          backgroundColor: partialOpen
+                            ? 'var(--md-primary-container)'
+                            : 'var(--md-surface-container-high)',
+                          color: partialOpen
+                            ? 'var(--md-on-primary-container)'
+                            : 'var(--md-on-surface)',
+                        }}
+                      >
+                        <HandCoins className="w-4 h-4 shrink-0" />
+                        <span>Partial</span>
+                      </motion.button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2">
                     <motion.button
                       type="button"
-                      whileTap={{ scale: 0.96, borderRadius: '18px' }}
+                      whileTap={{ scale: 0.97 }}
                       transition={SPRING_SNAPPY}
-                      onClick={() => onSettle(ledger.friend.id, ledger.netBalance)}
-                      className="primary-solid-btn flex-1 min-h-[48px] px-3 rounded-full font-display font-bold text-[13.5px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer"
+                      onClick={() => void handleNativeShare()}
+                      aria-label="Share breakdown receipt"
+                      className="flex-1 min-h-[48px] px-4 rounded-full font-semibold text-[13.5px] flex items-center justify-center gap-2 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--md-primary-container)',
+                        color: 'var(--md-on-primary-container)',
+                      }}
                     >
-                      <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
-                      <span>Settle {formatCurrency(Math.abs(ledger.netBalance), currency)}</span>
+                      <Share2 className="w-4 h-4 shrink-0" />
+                      <span>Share receipt image</span>
                     </motion.button>
 
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.96 }}
                       transition={SPRING_SNAPPY}
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        setPartialOpen((v) => !v);
-                      }}
-                      className="min-h-[48px] px-3.5 rounded-full font-semibold text-[13px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
-                      style={{
-                        backgroundColor: partialOpen
-                          ? 'var(--md-primary-container)'
-                          : 'var(--md-surface-container-high)',
-                        color: partialOpen
-                          ? 'var(--md-on-primary-container)'
-                          : 'var(--md-on-surface)',
-                      }}
+                      onClick={() => void handleCopyNote()}
+                      aria-label="Copy breakdown text"
+                      className="min-h-[48px] px-4 rounded-full font-semibold text-[13.5px] flex items-center justify-center gap-1.5 matte-pill cursor-pointer shrink-0"
                     >
-                      <HandCoins className="w-4 h-4 shrink-0" />
-                      <span>Partial</span>
+                      {copied ? (
+                        <Check className="w-4 h-4 shrink-0" style={{ color: 'var(--md-collect-fg)' }} />
+                      ) : (
+                        <Copy className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{copied ? 'Copied' : 'Copy'}</span>
                     </motion.button>
-                  </>
-                )}
-
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.96 }}
-                  transition={SPRING_SNAPPY}
-                  onClick={() => void handleCopyNote()}
-                  className={`${
-                    ledger.status === 'settled' ? 'flex-1' : ''
-                  } min-h-[48px] px-3.5 rounded-full font-semibold text-[13.5px] flex items-center justify-center gap-1.5 matte-pill cursor-pointer`}
-                >
-                  {copied ? (
-                    <Check className="w-4 h-4" style={{ color: 'var(--md-collect-fg)' }} />
-                  ) : (
-                    <Copy className="w-4 h-4" />
-                  )}
-                  <span>{copied ? 'Copied' : ledger.status === 'settled' ? 'Copy summary' : ''}</span>
-                </motion.button>
-
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.94 }}
-                  transition={SPRING_SNAPPY}
-                  onClick={() => void handleNativeShare()}
-                  aria-label="Share breakdown receipt"
-                  className="w-12 h-12 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
-                >
-                  <Share2 className="w-4 h-4" />
-                </motion.button>
-              </div>
+                  </div>
+                </div>
 
               {/* Partial Settlement Inline Input (GPU transform expansion) */}
               <AnimatePresence>

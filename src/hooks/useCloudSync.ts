@@ -132,8 +132,30 @@ export function useCloudSync({
       }
     };
 
+    const syncFromBridge = () => {
+      const getState = window.ExpendNativeBridge?.getCloudAuthState;
+      if (!getState) return;
+      try {
+        const parsed = JSON.parse(getState()) as { account?: CloudAccount | null };
+        if (parsed.account) {
+          setAccount(parsed.account);
+          setStatus((prev) => (prev === 'syncing' || prev === 'restoring' ? prev : 'signed_in'));
+        }
+      } catch {
+        // Ignore bridge read errors
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncFromBridge();
+    };
+    window.addEventListener('focus', syncFromBridge);
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
       delete window.__expendOnCloudEvent;
+      window.removeEventListener('focus', syncFromBridge);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [applyRemoteSnapshot, onShowInfo]);
 

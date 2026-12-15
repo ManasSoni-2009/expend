@@ -396,41 +396,35 @@ export async function shareReceiptWithImage(opts: {
   text: string;
   pngBase64: string | null;
   filename: string;
-}): Promise<'shared' | 'downloaded' | 'copied'> {
+}): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const { title, text, pngBase64, filename } = opts;
 
   const nativeImageShare = window.ExpendNativeBridge?.shareImageWithText;
-  if (nativeImageShare && pngBase64) {
-    try {
-      nativeImageShare(title, text, pngBase64);
-      return 'shared';
-    } catch {
-      // Fallback to native text share below
+  if (nativeImageShare) {
+    if (!pngBase64) {
+      throw new Error('Could not generate receipt PNG');
     }
-  }
-
-  const nativeTextShare = window.ExpendNativeBridge?.shareText;
-  if (nativeTextShare) {
-    nativeTextShare(title, text);
+    nativeImageShare(title, text, pngBase64);
     return 'shared';
   }
 
-  if (pngBase64 && typeof navigator !== 'undefined' && navigator.share) {
+  if (pngBase64 && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    const resp = await fetch(pngBase64);
+    const blob = await resp.blob();
+    const file = new File([blob], filename, { type: 'image/png' });
+    const canShareFiles =
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] });
     try {
-      const resp = await fetch(pngBase64);
-      const blob = await resp.blob();
-      const file = new File([blob], filename, { type: 'image/png' });
-      const canShareFiles =
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [file] });
       if (canShareFiles) {
         await navigator.share({ title, text, files: [file] });
         return 'shared';
       }
-      await navigator.share({ title, text });
-      return 'shared';
-    } catch {
-      // Fallback below if user cancelled or browser blocks file sharing
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+      throw err;
     }
   }
 
@@ -441,12 +435,8 @@ export async function shareReceiptWithImage(opts: {
     document.body.appendChild(a);
     a.click();
     a.remove();
+    return 'downloaded';
   }
 
-  try {
-    await navigator.clipboard?.writeText?.(text);
-    return 'downloaded';
-  } catch {
-    return 'copied';
-  }
+  throw new Error('Image sharing is unavailable');
 }

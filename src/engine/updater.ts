@@ -97,6 +97,30 @@ export function parseGitHubReleasePayload(
   };
 }
 
+export function isReleaseNewerThan(
+  release: Pick<ReleaseInfo, 'version' | 'tagName'> | null | undefined,
+  installedVersion: string,
+): boolean {
+  if (!release) return false;
+  const candidate = (release.version || release.tagName || '').trim();
+  if (!candidate) return false;
+  return compareSemver(candidate, installedVersion) > 0;
+}
+
+export function normalizeCachedReleaseForInstalled(
+  cached: ReleaseInfo | null,
+  installedVersion: string,
+): ReleaseInfo | null {
+  if (!cached) return null;
+  const version = (cached.version || cached.tagName || '').trim().replace(/^[vV]/, '');
+  const isNewer = Boolean(version) && compareSemver(version, installedVersion) > 0;
+  return {
+    ...cached,
+    version,
+    isUpdateAvailable: isNewer,
+  };
+}
+
 export function formatReleaseBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '';
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;

@@ -67,20 +67,26 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
     try {
       const text = buildCirclePlanShareText(circlePlan, currency);
       const pngBase64 = renderCircleReceiptPngBase64(circlePlan, currency);
+      if (!pngBase64) {
+        triggerHaptic('reject');
+        onShowInfo('Unable to render group receipt image');
+        return;
+      }
       const result = await shareReceiptWithImage({
         title: 'expend · Group settle-up',
         text,
         pngBase64,
         filename: 'expend-group-settle-up.png',
       });
-      triggerHaptic('confirm');
-      if (result === 'downloaded') {
-        onShowInfo('Group receipt image saved & copied');
-      } else if (result === 'copied') {
-        onShowInfo('Group settle-up copied');
+      if (result === 'shared') {
+        triggerHaptic('confirm');
+      } else if (result === 'downloaded') {
+        triggerHaptic('confirm');
+        onShowInfo('Group receipt image saved');
       }
     } catch {
-      await handleCopyPlan();
+      triggerHaptic('reject');
+      onShowInfo('Unable to open share sheet for receipt');
     }
   };
 
