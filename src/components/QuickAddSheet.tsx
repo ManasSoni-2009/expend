@@ -28,6 +28,7 @@ import { getCategoryMeta } from './CategoryBadge';
 import { MotionSheet } from './MotionSheet';
 import { SegmentedPill } from './SegmentedPill';
 import { triggerHaptic } from '../design/haptics';
+import { keepInputVisible, useViewportKeyboard } from '../hooks/useViewportKeyboard';
 
 interface QuickAddSheetProps {
   open: boolean;
@@ -104,7 +105,18 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
 
   const smartInputRef = useRef<HTMLInputElement | null>(null);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineFriendInputRef = useRef<HTMLInputElement | null>(null);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const { imeOpen } = useViewportKeyboard();
+
+  useEffect(() => {
+    if (!inlineFriendOpen) return;
+    const t = window.setTimeout(() => {
+      inlineFriendInputRef.current?.focus({ preventScroll: true });
+      keepInputVisible(inlineFriendInputRef.current);
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [inlineFriendOpen, inlineFriendTarget]);
 
   const allAvailableFriends = useMemo(
     () => [...friends, ...stagedFriends],
@@ -681,7 +693,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
       </div>
 
       {/* Multi-Select Circular Avatar Chips */}
-      <div className="mask-fade-x flex items-center gap-2 overflow-x-auto no-scrollbar pr-4 pb-0.5">
+      <div className="-mx-5 px-5 mask-fade-x flex items-center gap-2 overflow-x-auto no-scrollbar pr-8 pb-0.5">
         {eligibleFriends.map((fr) => {
           const selected = coFriendIds.includes(fr.id);
           const av = getFriendAvatarStyle(fr.colorToken, mode);
@@ -739,13 +751,15 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
       </div>
 
       {showInlineHere && (
-        <div className="flex items-center gap-2">
+        <div data-scroll-row className="flex items-center gap-2 pt-0.5">
           <div className="focus-ring-field flex-1 min-w-0 rounded-[16px] matte-well">
             <input
+              ref={inlineFriendInputRef}
               type="text"
-              autoFocus
+              enterKeyHint="done"
               value={inlineFriendName}
               onChange={(e) => setInlineFriendName(e.target.value)}
+              onFocus={(e) => keepInputVisible(e.currentTarget)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -753,13 +767,13 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                 }
               }}
               placeholder="Friend name..."
-              className="w-full min-h-[40px] px-3.5 bg-transparent text-sm text-[var(--md-on-surface)] border-0 outline-none"
+              className="w-full min-h-[42px] px-3.5 bg-transparent text-sm text-[var(--md-on-surface)] border-0 outline-none"
             />
           </div>
           <button
             type="button"
             onClick={() => handleCreateInlineFriend()}
-            className="min-h-[40px] px-4 rounded-[16px] text-xs font-bold cursor-pointer"
+            className="min-h-[42px] px-4 rounded-[16px] text-xs font-bold cursor-pointer shrink-0"
             style={{
               backgroundColor: 'var(--md-primary-container)',
               color: 'var(--md-on-primary-container)',
@@ -835,7 +849,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
       )}
 
       {coFriendIds.length > 0 && splitMethod === 'custom' && (
-        <div className="rounded-[20px] p-3 matte-well space-y-2">
+        <div data-scroll-row className="rounded-[20px] p-3 matte-well space-y-2">
           {isFriendPaidMode && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-[var(--md-on-surface-variant)]">
@@ -846,6 +860,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                   type="text"
                   inputMode="decimal"
                   value={customPayerShareStr}
+                  onFocus={(e) => keepInputVisible(e.currentTarget)}
                   onChange={(e) =>
                     setCustomPayerShareStr(sanitizeAmountInput(e.target.value))
                   }
@@ -864,6 +879,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                   type="text"
                   inputMode="decimal"
                   value={customMyShareStr}
+                  onFocus={(e) => keepInputVisible(e.currentTarget)}
                   onChange={(e) =>
                     setCustomMyShareStr(sanitizeAmountInput(e.target.value))
                   }
@@ -884,6 +900,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                     type="text"
                     inputMode="decimal"
                     value={customFriendStrs[fid] ?? ''}
+                    onFocus={(e) => keepInputVisible(e.currentTarget)}
                     onChange={(e) =>
                       setCustomFriendStrs((prev) => ({
                         ...prev,
@@ -954,10 +971,10 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                         const next = !smartTypeOpen;
                         setSmartTypeOpen(next);
                         if (next) {
-                          window.setTimeout(
-                            () => smartInputRef.current?.focus({ preventScroll: true }),
-                            80,
-                          );
+                          window.setTimeout(() => {
+                            smartInputRef.current?.focus({ preventScroll: true });
+                            keepInputVisible(smartInputRef.current);
+                          }, 80);
                         }
                       }}
                       aria-expanded={smartTypeOpen}
@@ -1001,24 +1018,26 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
               </div>
 
               {/* Scrollable Matte Sheet Body */}
-              <div className="flex-1 overflow-y-auto no-scrollbar app-scroll px-5 pb-3 space-y-5">
-                {/* Collapsible Smart Parser (GPU transform reveal) */}
-                <AnimatePresence>
+              <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar app-scroll px-5 pb-3 space-y-4">
+                {/* Collapsible Smart Parser (Consistent spacing & zero jump) */}
+                <AnimatePresence initial={false}>
                   {!editingExpense && smartTypeOpen && (
                     <motion.div
-                      initial={{ opacity: 0, y: -6, scaleY: 0.94 }}
-                      animate={{ opacity: 1, y: 0, scaleY: 1 }}
-                      exit={{ opacity: 0, y: -4, scaleY: 0.96 }}
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, transition: { duration: 0.08 } }}
                       transition={SPRING_SNAPPY}
-                      style={{ transformOrigin: 'top center' }}
+                      data-scroll-row
+                      className="space-y-2 overflow-hidden"
                     >
-                    <div className="space-y-2 pb-1">
-                      <div className="focus-ring-field rounded-[20px] pl-3.5 pr-1.5 py-1 flex items-center gap-2 matte-well">
+                      <div className="focus-ring-field rounded-[18px] pl-3.5 pr-1.5 py-1 flex items-center gap-2 matte-well">
                         <TextCursorInput className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
                         <input
                           ref={smartInputRef}
                           type="text"
+                          enterKeyHint="done"
                           value={smartLine}
+                          onFocus={(e) => keepInputVisible(e.currentTarget)}
                           onChange={(e) => applySmartLine(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
@@ -1027,6 +1046,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                                 submitExpense();
                               } else {
                                 amountInputRef.current?.focus({ preventScroll: true });
+                                keepInputVisible(amountInputRef.current);
                               }
                             }
                           }}
@@ -1065,7 +1085,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                       </div>
 
                       {!smartLine && (
-                        <div className="mask-fade-x flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-3">
+                        <div className="-mx-5 px-5 mask-fade-x flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-8">
                           {smartStarterChips.map((example) => (
                             <button
                               key={example}
@@ -1083,7 +1103,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                       )}
 
                       {(smartParsed?.suggestedFriend || smartParsed?.matched) && (
-                        <div className="flex flex-wrap items-center gap-1.5 px-1">
+                        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
                           {smartParsed.suggestedFriend && (
                             <button
                               type="button"
@@ -1133,102 +1153,111 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                           )}
                         </div>
                       )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {/* Unified 3-Way Mode Selector */}
-              <SegmentedPill
-                layoutId="quickLogMode"
-                value={expenseType}
-                onChange={(nextType) => {
-                  setExpenseType(nextType);
-                  if (nextType === 'friend_paid' && !payerFriendId && allAvailableFriends[0]) {
-                    setPayerFriendId(allAvailableFriends[0].id);
-                  }
-                }}
-                options={[
-                  { id: 'solo', label: 'Solo' },
-                  { id: 'friend_paid', label: 'Friend paid' },
-                  { id: 'i_paid', label: 'I paid' },
-                ]}
-              />
-
-              {/* Open, Borderless Hero Amount Stage (Zero fake caret bar) */}
-              <div className="py-5 flex flex-col items-center justify-center space-y-3.5">
-                <motion.div
-                  key={amountPulseKey}
-                  initial={amountPulseKey > 0 ? { scale: 1.05 } : false}
-                  animate={{ scale: 1 }}
-                  transition={SPRING_EXPRESSIVE}
-                  onClick={() => amountInputRef.current?.focus({ preventScroll: true })}
-                  className="flex items-center justify-center gap-[2px] cursor-text will-change-transform"
-                >
-                  <span
-                    className={`font-display font-medium opacity-[0.48] text-[var(--md-on-surface)] self-start mt-[0.16em] leading-none ${
-                      amountDigitChars >= 7
-                        ? 'text-[22px]'
-                        : amountDigitChars >= 5
-                          ? 'text-[26px]'
-                          : 'text-[31px]'
-                    }`}
-                  >
-                    {currency}
-                  </span>
-                  <input
-                    ref={amountInputRef}
-                    type="text"
-                    inputMode="decimal"
-                    value={amountStr}
-                    onChange={(e) => setAmountStr(sanitizeAmountInput(e.target.value))}
-                    placeholder="0"
-                    aria-label="Expense amount"
-                    style={{
-                      width: `${amountDigitChars + 0.15}ch`,
-                      caretColor: 'var(--md-primary)',
-                    }}
-                    className={`min-w-[1.15ch] max-w-[9ch] bg-transparent text-center font-display font-extrabold leading-none tracking-[-0.04em] tabular-nums text-[var(--md-on-surface)] placeholder:opacity-28 border-0 outline-none ${heroFontClass}`}
-                  />
-                </motion.div>
-
-                <div className="flex items-center justify-center gap-2 flex-wrap">
-                  {[50, 100, 500].map((inc) => (
-                    <motion.button
-                      key={inc}
-                      type="button"
-                      whileTap={{ scale: 0.93 }}
-                      transition={SPRING_SNAPPY}
-                      onClick={() => quickIncrement(inc)}
-                      className="h-[31px] px-3.5 rounded-full text-[12px] font-semibold tabular-nums matte-well text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer transition-colors"
-                    >
-                      +{inc}
-                    </motion.button>
-                  ))}
-                  {numericAmount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        setAmountStr('');
-                      }}
-                      className="h-[31px] px-2.5 rounded-full text-[12px] font-medium text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer"
-                    >
-                      Clear
-                    </button>
+                    </motion.div>
                   )}
-                </div>
-              </div>
+                </AnimatePresence>
 
-              {/* Adaptive Friend Context (Non-blocking popLayout switch) */}
-              <AnimatePresence initial={false} mode="popLayout">
+                {/* Unified 3-Way Mode Selector (Horizontal-only pill track) */}
+                <SegmentedPill
+                  layoutId="quickLogMode"
+                  value={expenseType}
+                  onChange={(nextType) => {
+                    setExpenseType(nextType);
+                    if (nextType === 'friend_paid' && !payerFriendId && allAvailableFriends[0]) {
+                      setPayerFriendId(allAvailableFriends[0].id);
+                    }
+                  }}
+                  options={[
+                    { id: 'solo', label: 'Solo' },
+                    { id: 'friend_paid', label: 'Friend paid' },
+                    { id: 'i_paid', label: 'I paid' },
+                  ]}
+                />
+
+                {/* Open, Borderless Hero Amount Stage (Auto-compacts when IME open so digits stay visible) */}
+                <div
+                  data-scroll-row
+                  className={`flex flex-col items-center justify-center transition-all duration-150 ${
+                    imeOpen ? 'py-2 space-y-2.5' : 'py-4 space-y-3.5'
+                  }`}
+                >
+                  <motion.div
+                    key={amountPulseKey}
+                    initial={amountPulseKey > 0 ? { scale: 1.05 } : false}
+                    animate={{ scale: 1 }}
+                    transition={SPRING_EXPRESSIVE}
+                    onClick={() => {
+                      amountInputRef.current?.focus({ preventScroll: true });
+                      keepInputVisible(amountInputRef.current);
+                    }}
+                    className="flex items-center justify-center gap-[2px] cursor-text will-change-transform"
+                  >
+                    <span
+                      className={`font-display font-medium opacity-[0.48] text-[var(--md-on-surface)] self-start mt-[0.16em] leading-none ${
+                        amountDigitChars >= 7
+                          ? 'text-[22px]'
+                          : amountDigitChars >= 5 || imeOpen
+                            ? 'text-[26px]'
+                            : 'text-[31px]'
+                      }`}
+                    >
+                      {currency}
+                    </span>
+                    <input
+                      ref={amountInputRef}
+                      type="text"
+                      inputMode="decimal"
+                      enterKeyHint="next"
+                      value={amountStr}
+                      onFocus={(e) => keepInputVisible(e.currentTarget)}
+                      onChange={(e) => setAmountStr(sanitizeAmountInput(e.target.value))}
+                      placeholder="0"
+                      aria-label="Expense amount"
+                      style={{
+                        width: `${amountDigitChars + 0.15}ch`,
+                        caretColor: 'var(--md-primary)',
+                      }}
+                      className={`min-w-[1.15ch] max-w-[9ch] bg-transparent text-center font-display font-extrabold leading-none tracking-[-0.04em] tabular-nums text-[var(--md-on-surface)] placeholder:opacity-28 border-0 outline-none ${
+                        imeOpen && amountDigitChars < 5 ? 'text-[46px]' : heroFontClass
+                      }`}
+                    />
+                  </motion.div>
+
+                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                    {[50, 100, 500].map((inc) => (
+                      <motion.button
+                        key={inc}
+                        type="button"
+                        whileTap={{ scale: 0.93 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => quickIncrement(inc)}
+                        className="h-[31px] px-3.5 rounded-full text-[12px] font-semibold tabular-nums matte-well text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer transition-colors"
+                      >
+                        +{inc}
+                      </motion.button>
+                    ))}
+                    {numericAmount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          setAmountStr('');
+                        }}
+                        className="h-[31px] px-2.5 rounded-full text-[12px] font-medium text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Adaptive Friend Context (Smooth fade without popLayout jump) */}
                 {expenseType === 'friend_paid' && (
                   <motion.div
                     key="ctx-friend-paid"
-                    initial={{ opacity: 0, y: 6 }}
+                    initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, transition: { duration: 0.08 } }}
-                    transition={SPRING_SNAPPY}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                     className="space-y-3"
                   >
                     <div className="flex items-center justify-between px-0.5">
@@ -1249,7 +1278,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                     </div>
 
                     {/* Circular Avatar Friend Chips */}
-                    <div className="mask-fade-x flex items-center gap-2 overflow-x-auto no-scrollbar pr-4 pb-0.5">
+                    <div className="-mx-5 px-5 mask-fade-x flex items-center gap-2 overflow-x-auto no-scrollbar pr-8 pb-0.5">
                       {allAvailableFriends.map((fr) => {
                         const selected = payerFriendId === fr.id;
                         const av = getFriendAvatarStyle(fr.colorToken, mode);
@@ -1300,12 +1329,14 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                     </div>
 
                     {inlineFriendOpen && inlineFriendTarget === 'payer' && (
-                      <div className="flex items-center gap-2">
+                      <div data-scroll-row className="flex items-center gap-2 pt-0.5">
                         <div className="focus-ring-field flex-1 min-w-0 rounded-[16px] matte-well">
                           <input
+                            ref={inlineFriendInputRef}
                             type="text"
-                            autoFocus
+                            enterKeyHint="done"
                             value={inlineFriendName}
+                            onFocus={(e) => keepInputVisible(e.currentTarget)}
                             onChange={(e) => setInlineFriendName(e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
@@ -1314,13 +1345,13 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                               }
                             }}
                             placeholder="Friend name..."
-                            className="w-full min-h-[40px] px-3.5 bg-transparent text-sm text-[var(--md-on-surface)] border-0 outline-none"
+                            className="w-full min-h-[42px] px-3.5 bg-transparent text-sm text-[var(--md-on-surface)] border-0 outline-none"
                           />
                         </div>
                         <button
                           type="button"
                           onClick={() => handleCreateInlineFriend()}
-                          className="min-h-[40px] px-4 rounded-[16px] text-xs font-bold cursor-pointer"
+                          className="min-h-[42px] px-4 rounded-[16px] text-xs font-bold cursor-pointer shrink-0"
                           style={{
                             backgroundColor: 'var(--md-primary-container)',
                             color: 'var(--md-on-primary-container)',
@@ -1344,10 +1375,9 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                 {expenseType === 'i_paid' && (
                   <motion.div
                     key="ctx-i-paid"
-                    initial={{ opacity: 0, y: 6 }}
+                    initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, transition: { duration: 0.08 } }}
-                    transition={SPRING_SNAPPY}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
                     className="space-y-3"
                   >
                     {renderMultiSplitSection(
@@ -1358,143 +1388,148 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                     )}
                   </motion.div>
                 )}
-              </AnimatePresence>
 
-              {/* Flat Edge-Masked Category Chips (Consistent labels matching Ledger) */}
-              <div className="mask-fade-x flex items-center gap-2 overflow-x-auto no-scrollbar pr-6 pb-0.5">
-                {EXPENSE_CATEGORIES.map((cat) => {
-                  const active = category === cat.id;
-                  const meta = getCategoryMeta(cat.id);
-                  const Icon = meta.Icon;
-                  return (
-                    <motion.button
-                      key={cat.id}
-                      type="button"
-                      whileTap={{ scale: 0.94 }}
-                      transition={SPRING_SNAPPY}
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        setCategory(cat.id);
-                      }}
-                      className={`min-h-[38px] px-3.5 flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer transition-colors ${
-                        active ? 'rounded-[14px]' : 'rounded-full'
-                      }`}
-                      style={{
-                        backgroundColor: active
-                          ? 'var(--md-primary)'
-                          : 'var(--md-surface-container-high)',
-                        color: active ? 'var(--md-on-primary)' : 'var(--md-on-surface-variant)',
-                      }}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{meta.label}</span>
-                    </motion.button>
-                  );
-                })}
-              </div>
-
-              {/* Combined Matte Bar: Note + Tucked Today Pill */}
-              <div className="space-y-2">
-                <div className="focus-ring-field rounded-[20px] pl-4 pr-1.5 py-1 flex items-center gap-2 matte-well">
-                  <input
-                    type="text"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="What was it for?"
-                    aria-label="Expense note"
-                    className="flex-1 min-w-0 min-h-[42px] bg-transparent text-[14px] text-[var(--md-on-surface)] placeholder:text-[var(--md-on-surface-variant)] border-0 outline-none"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('tick');
-                      setDateMenuOpen((v) => !v);
-                    }}
-                    aria-expanded={dateMenuOpen}
-                    className="h-[34px] px-3 rounded-[14px] flex items-center gap-1.5 text-[12px] font-semibold card-surface text-[var(--md-on-surface)] cursor-pointer shrink-0"
-                  >
-                    <Calendar className="w-3.5 h-3.5 text-[var(--md-primary)]" />
-                    <span>{formatRelativeDateLabel(dateISO)}</span>
-                  </button>
-                  <input
-                    ref={dateInputRef}
-                    type="date"
-                    value={dateISO}
-                    onChange={(e) => {
-                      if (e.target.value) setDateISO(e.target.value);
-                      setDateMenuOpen(false);
-                    }}
-                    aria-label="Expense date"
-                    className="sr-only"
-                  />
+                {/* Flat Edge-Masked Category Chips (Full-bleed horizontal alignment) */}
+                <div className="-mx-5 px-5 mask-fade-x flex items-center gap-2 overflow-x-auto no-scrollbar pr-8 pb-0.5">
+                  {EXPENSE_CATEGORIES.map((cat) => {
+                    const active = category === cat.id;
+                    const meta = getCategoryMeta(cat.id);
+                    const Icon = meta.Icon;
+                    return (
+                      <motion.button
+                        key={cat.id}
+                        type="button"
+                        whileTap={{ scale: 0.94 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          setCategory(cat.id);
+                        }}
+                        className={`min-h-[38px] px-3.5 flex items-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer transition-colors ${
+                          active ? 'rounded-[14px]' : 'rounded-full'
+                        }`}
+                        style={{
+                          backgroundColor: active
+                            ? 'var(--md-primary)'
+                            : 'var(--md-surface-container-high)',
+                          color: active ? 'var(--md-on-primary)' : 'var(--md-on-surface-variant)',
+                        }}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{meta.label}</span>
+                      </motion.button>
+                    );
+                  })}
                 </div>
 
-                {dateMenuOpen && (
-                  <div className="flex items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        setDateISO(getTodayISO());
-                        setDateMenuOpen(false);
-                      }}
-                      className="min-h-[32px] px-3 rounded-full text-xs font-semibold cursor-pointer"
-                      style={{
-                        background:
-                          dateISO === getTodayISO()
-                            ? 'var(--md-primary-container)'
-                            : 'color-mix(in srgb, var(--md-on-surface) 6%, transparent)',
-                        color:
-                          dateISO === getTodayISO()
-                            ? 'var(--md-on-primary-container)'
-                            : 'var(--md-on-surface-variant)',
-                      }}
-                    >
-                      Today
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        setDateISO(getYesterdayISO());
-                        setDateMenuOpen(false);
-                      }}
-                      className="min-h-[32px] px-3 rounded-full text-xs font-semibold cursor-pointer"
-                      style={{
-                        background:
-                          dateISO === getYesterdayISO()
-                            ? 'var(--md-primary-container)'
-                            : 'color-mix(in srgb, var(--md-on-surface) 6%, transparent)',
-                        color:
-                          dateISO === getYesterdayISO()
-                            ? 'var(--md-on-primary-container)'
-                            : 'var(--md-on-surface-variant)',
-                      }}
-                    >
-                      Yesterday
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        dateInputRef.current?.showPicker?.();
-                        dateInputRef.current?.click();
-                      }}
-                      className="min-h-[32px] px-3 rounded-full text-xs font-semibold matte-well text-[var(--md-on-surface)] cursor-pointer"
-                    >
-                      Pick date…
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+                {/* Combined Matte Bar: Note + Tucked Today Pill */}
+                <div data-scroll-row className="space-y-2">
+                  <div className="focus-ring-field rounded-[20px] pl-4 pr-1.5 py-1 flex items-center gap-2 matte-well">
+                    <input
+                      type="text"
+                      enterKeyHint="done"
+                      value={title}
+                      onFocus={(e) => keepInputVisible(e.currentTarget)}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="What was it for?"
+                      aria-label="Expense note"
+                      className="flex-1 min-w-0 min-h-[42px] bg-transparent text-[14px] text-[var(--md-on-surface)] placeholder:text-[var(--md-on-surface-variant)] border-0 outline-none"
+                    />
 
-            {/* Flat Solid 54px Primary Save CTA (Zero glossy gradients) */}
-            <div
-              className="px-5 pt-2 shrink-0 flex items-center gap-2.5"
-              style={{ paddingBottom: 'max(1.25rem, var(--safe-bottom))' }}
-            >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tick');
+                        setDateMenuOpen((v) => !v);
+                      }}
+                      aria-expanded={dateMenuOpen}
+                      className="h-[34px] px-3 rounded-[14px] flex items-center gap-1.5 text-[12px] font-semibold card-surface text-[var(--md-on-surface)] cursor-pointer shrink-0"
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-[var(--md-primary)]" />
+                      <span>{formatRelativeDateLabel(dateISO)}</span>
+                    </button>
+                    <input
+                      ref={dateInputRef}
+                      type="date"
+                      value={dateISO}
+                      onChange={(e) => {
+                        if (e.target.value) setDateISO(e.target.value);
+                        setDateMenuOpen(false);
+                      }}
+                      aria-label="Expense date"
+                      className="sr-only"
+                    />
+                  </div>
+
+                  {dateMenuOpen && (
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          setDateISO(getTodayISO());
+                          setDateMenuOpen(false);
+                        }}
+                        className="min-h-[32px] px-3 rounded-full text-xs font-semibold cursor-pointer"
+                        style={{
+                          background:
+                            dateISO === getTodayISO()
+                              ? 'var(--md-primary-container)'
+                              : 'color-mix(in srgb, var(--md-on-surface) 6%, transparent)',
+                          color:
+                            dateISO === getTodayISO()
+                              ? 'var(--md-on-primary-container)'
+                              : 'var(--md-on-surface-variant)',
+                        }}
+                      >
+                        Today
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          setDateISO(getYesterdayISO());
+                          setDateMenuOpen(false);
+                        }}
+                        className="min-h-[32px] px-3 rounded-full text-xs font-semibold cursor-pointer"
+                        style={{
+                          background:
+                            dateISO === getYesterdayISO()
+                              ? 'var(--md-primary-container)'
+                              : 'color-mix(in srgb, var(--md-on-surface) 6%, transparent)',
+                          color:
+                            dateISO === getYesterdayISO()
+                              ? 'var(--md-on-primary-container)'
+                              : 'var(--md-on-surface-variant)',
+                        }}
+                      >
+                        Yesterday
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          dateInputRef.current?.showPicker?.();
+                          dateInputRef.current?.click();
+                        }}
+                        className="min-h-[32px] px-3 rounded-full text-xs font-semibold matte-well text-[var(--md-on-surface)] cursor-pointer"
+                      >
+                        Pick date…
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Flat Solid 54px Primary Save CTA */}
+              <div
+                className="px-5 pt-2 shrink-0 flex items-center gap-2.5"
+                style={{
+                  paddingBottom: imeOpen
+                    ? '0.65rem'
+                    : 'max(1.25rem, var(--safe-bottom))',
+                }}
+              >
               {editingExpense && (
                 <button
                   type="button"

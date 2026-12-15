@@ -12,7 +12,8 @@ import {
   getMonthlySummary,
 } from '../src/engine/ledger';
 import { formatCurrency, splitEqually } from '../src/engine/currency';
-import { createDemoState, createEmptyState } from '../src/engine/demoData';
+import { createEmptyState } from '../src/engine/defaults';
+import { createDemoState } from './fixtures/sampleState';
 import type { TabAppState } from '../src/types/ledger';
 
 describe('Currency & Indian Numbering', () => {
@@ -266,9 +267,9 @@ describe('Ledger Accounting Engine (Zero Double-Counting)', () => {
     expect(dev.netBalance).toBe(160);
 
     const devNote = buildWhatsAppSummaryNote(dev, '₹');
-    expect(devNote).toContain('Simplified tab');
-    expect(devNote).toContain('−');
-    expect(devNote).toContain('₹160');
+    expect(devNote).toContain('Owed to you: +₹300');
+    expect(devNote).toContain('You owe: −₹140');
+    expect(devNote).toContain('Dev owes you ₹160');
   });
 
   it('computes greedy smart offsets & preserves monthly spend invariants when applied', () => {

@@ -374,6 +374,7 @@ declare global {
     setSystemBars?: (surfaceHex: string, isLightMode: boolean) => void;
     haptic?: (kind: 'tick' | 'confirm' | 'click' | 'reject') => void;
     shareText?: (title: string, text: string) => void;
+    shareImageWithText?: (title: string, text: string, pngBase64: string) => void;
     exportFile?: (filename: string, mimeType: string, content: string) => void;
     getAppInfo?: () => string;
     requestNotificationPermission?: () => void;
@@ -381,6 +382,15 @@ declare global {
     checkForUpdates?: (repoSlug: string, notifyUser: boolean) => void;
     downloadAndInstallUpdate?: (apkUrl: string, versionName: string) => void;
     openExternalUrl?: (url: string) => void;
+    getCloudAuthState?: () => string;
+    startFirebaseGoogleSignIn?: (
+      clientId: string,
+      firebaseApiKey: string,
+      firebaseAuthDomain: string,
+    ) => void;
+    signOutFirebaseGoogle?: () => void;
+    syncStateToDrive?: (jsonPayload: string) => void;
+    restoreStateFromDrive?: () => void;
   }
 
   interface Window {

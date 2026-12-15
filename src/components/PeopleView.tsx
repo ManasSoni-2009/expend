@@ -25,6 +25,7 @@ import { formatRelativeDateLabel } from '../engine/ledger';
 import { AnimatedAmount } from './AnimatedAmount';
 import { SwipeToSettleRow } from './SwipeToSettleRow';
 import { triggerHaptic } from '../design/haptics';
+import { keepInputVisible } from '../hooks/useViewportKeyboard';
 
 interface PeopleViewProps {
   ledgers: FriendLedger[];
@@ -189,6 +190,7 @@ export const PeopleView: React.FC<PeopleViewProps> = memo(({
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Friend name (e.g. Kabir)"
                   aria-label="Friend name"
+                  onFocus={(e) => keepInputVisible(e.currentTarget)}
                   className="w-full min-h-[42px] px-3.5 bg-transparent text-sm text-[var(--md-on-surface)] placeholder:text-[var(--md-on-surface-variant)] border-0 outline-none"
                 />
               </div>

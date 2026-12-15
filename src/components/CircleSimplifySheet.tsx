@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, Check, ChevronDown, Copy, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Copy, Share2, X } from 'lucide-react';
 import type {
   CircleSimplificationPlan,
   CurrencySymbol,
@@ -10,6 +10,7 @@ import { SPRING_SNAPPY } from '../design/motion';
 import { getGroupedCardRadiusClass } from '../design/tokens';
 import { formatCurrency } from '../engine/currency';
 import { buildCirclePlanShareText } from '../engine/ledger';
+import { renderCircleReceiptPngBase64, shareReceiptWithImage } from '../engine/receiptImage';
 import { MotionSheet } from './MotionSheet';
 import { SegmentedPill } from './SegmentedPill';
 import { triggerHaptic } from '../design/haptics';
@@ -62,6 +63,21 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
     }
   };
 
+  const handleSharePlan = async () => {
+    const text = buildCirclePlanShareText(circlePlan, currency);
+    const pngBase64 = renderCircleReceiptPngBase64(circlePlan, currency);
+    const result = await shareReceiptWithImage({
+      title: 'expend · Group settle-up',
+      text,
+      pngBase64,
+      filename: 'expend-group-settle-up.png',
+    });
+    triggerHaptic('confirm');
+    if (result === 'downloaded') {
+      onShowInfo('Group receipt image saved & copied');
+    }
+  };
+
   return (
     <AnimatePresence>
       {open && (
@@ -80,17 +96,30 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
                 <div className="w-10 h-1 rounded-full matte-handle mx-auto mb-3.5" aria-hidden="true" />
                 <div className="flex items-center justify-between gap-2 min-h-[36px]">
                   {circlePlan.simplifiedTransfers.length > 0 ? (
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.92 }}
-                      transition={SPRING_SNAPPY}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => void handleCopyPlan()}
-                      aria-label="Copy group settle-up summary"
-                      className="w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
-                    >
-                      <Copy className="w-4 h-4" />
-                    </motion.button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.92 }}
+                        transition={SPRING_SNAPPY}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => void handleSharePlan()}
+                        aria-label="Share group settle-up receipt"
+                        className="w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
+                      >
+                        <Share2 className="w-4 h-4" />
+                      </motion.button>
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.92 }}
+                        transition={SPRING_SNAPPY}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => void handleCopyPlan()}
+                        aria-label="Copy group settle-up summary"
+                        className="w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </motion.button>
+                    </div>
                   ) : (
                     <div className="w-9 shrink-0" aria-hidden="true" />
                   )}

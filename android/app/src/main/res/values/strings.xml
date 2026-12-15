@@ -5,4 +5,9 @@
     <string name="github_repo">ManasSoni-2009/expend</string>
     <string name="update_channel_name">App Updates</string>
     <string name="update_channel_desc">Alerts when a new release of expend is published on GitHub</string>
+    <string name="firebase_api_key"></string>
+    <string name="firebase_auth_domain"></string>
+    <string name="firebase_project_id"></string>
+    <string name="firebase_app_id"></string>
+    <string name="google_client_id"></string>
 </resources>

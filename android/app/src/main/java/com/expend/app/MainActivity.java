@@ -7,6 +7,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -22,6 +23,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
@@ -43,12 +45,17 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -62,9 +69,13 @@ public class MainActivity extends Activity {
     private static final String START_URL = "https://" + ASSET_HOST + "/index.html";
     private static final String PREFS_NAME = "expend_native_prefs";
     private static final String LEGACY_PREFS_NAME = "tab_native_prefs";
+    private static final String AUTH_PREFS_NAME = "expend_auth_prefs";
     private static final String KEY_SURFACE_HEX = "surface_hex";
     private static final String KEY_IS_LIGHT = "is_light";
     private static final String KEY_LAST_NOTIFIED_TAG = "last_notified_release_tag";
+
+    private static final String OAUTH_REDIRECT_URI = "com.expend.app:/oauth2redirect";
+    private static final String DRIVE_BACKUP_NAME = "expend-cloud-sync-v1.json";
 
     private static final String CHANNEL_UPDATES = "expend_updates";
     private static final int NOTIF_UPDATE_AVAILABLE = 4011;
@@ -75,10 +86,12 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private final Map<String, byte[]> bundledAssetCache = new ConcurrentHashMap<>();
-    private final ExecutorService networkExecutor = Executors.newFixedThreadPool(2);
+    private final ExecutorService networkExecutor = Executors.newFixedThreadPool(3);
     private int safeTopDp = 0;
     private int safeBottomDp = 0;
+    private boolean lastImeVisible = false;
     private boolean pendingOpenUpdatesFromIntent = false;
+    private Uri pendingOAuthRedirectUri = null;
     private volatile boolean pageLoaded = false;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -87,9 +100,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         ensureNotificationChannel();
-        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_UPDATES, false)) {
-            pendingOpenUpdatesFromIntent = true;
-        }
+        captureLaunchIntent(getIntent());
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (!prefs.contains(KEY_SURFACE_HEX)) {
@@ -133,7 +144,6 @@ public class MainActivity extends Activity {
 
         ExpendNativeBridge bridge = new ExpendNativeBridge();
         webView.addJavascriptInterface(bridge, "ExpendNativeBridge");
-        // Keep TabNativeBridge alias as well for backward-compatibility
         webView.addJavascriptInterface(bridge, "TabNativeBridge");
 
         webView.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -145,7 +155,9 @@ public class MainActivity extends Activity {
                 boolean imeVisible = imeBottomPx > navBottomPx;
                 safeTopDp = Math.round(topPx / density);
                 safeBottomDp = imeVisible ? 0 : Math.round(navBottomPx / density);
+                lastImeVisible = imeVisible;
                 view.setPadding(0, 0, 0, imeVisible ? imeBottomPx : 0);
+                view.requestLayout();
             } else {
                 safeTopDp = Math.round(insets.getSystemWindowInsetTop() / density);
                 safeBottomDp = Math.round(insets.getSystemWindowInsetBottom() / density);
@@ -174,6 +186,11 @@ public class MainActivity extends Activity {
                     pendingOpenUpdatesFromIntent = false;
                     dispatchOpenUpdatesToWeb();
                 }
+                if (pendingOAuthRedirectUri != null) {
+                    Uri oauthUri = pendingOAuthRedirectUri;
+                    pendingOAuthRedirectUri = null;
+                    handleGoogleOAuthRedirect(oauthUri);
+                }
             }
         });
 
@@ -198,6 +215,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void captureLaunchIntent(Intent intent) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra(EXTRA_OPEN_UPDATES, false)) {
+            pendingOpenUpdatesFromIntent = true;
+        }
+        Uri data = intent.getData();
+        if (data != null && "com.expend.app".equals(data.getScheme()) && "/oauth2redirect".equals(data.getPath())) {
+            pendingOAuthRedirectUri = data;
+        }
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -206,6 +234,16 @@ public class MainActivity extends Activity {
 
         if (ACTION_INSTALL_RESULT.equals(intent.getAction())) {
             handlePackageInstallerCallback(intent);
+            return;
+        }
+
+        Uri data = intent.getData();
+        if (data != null && "com.expend.app".equals(data.getScheme()) && "/oauth2redirect".equals(data.getPath())) {
+            if (pageLoaded) {
+                handleGoogleOAuthRedirect(data);
+            } else {
+                pendingOAuthRedirectUri = data;
+            }
             return;
         }
 
@@ -292,9 +330,12 @@ public class MainActivity extends Activity {
         final String js = String.format(
             Locale.US,
             "document.documentElement.style.setProperty('--safe-top','%dpx');" +
-            "document.documentElement.style.setProperty('--safe-bottom','%dpx');",
+            "document.documentElement.style.setProperty('--safe-bottom','%dpx');" +
+            "document.documentElement.style.setProperty('--ime-open','%s');" +
+            "window.dispatchEvent(new Event('expend-ime-change'));",
             safeTopDp,
-            safeBottomDp
+            safeBottomDp,
+            lastImeVisible ? "1" : "0"
         );
         webView.post(() -> webView.evaluateJavascript(js, null));
     }
@@ -320,6 +361,264 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
         }
     }
+
+    private void emitCloudEvent(String status, JSONObject accountJson, String syncedAt, String payloadJson, String errorMessage) {
+        if (webView == null) return;
+        try {
+            JSONObject ev = new JSONObject();
+            ev.put("status", status);
+            if (accountJson != null) {
+                ev.put("account", accountJson);
+            } else if ("signed_out".equals(status)) {
+                ev.put("account", JSONObject.NULL);
+            }
+            if (syncedAt != null) ev.put("syncedAt", syncedAt);
+            if (payloadJson != null) ev.put("payloadJson", payloadJson);
+            if (errorMessage != null) ev.put("error", errorMessage);
+            final String js = "window.__expendOnCloudEvent && window.__expendOnCloudEvent(" + ev.toString() + ");";
+            webView.post(() -> webView.evaluateJavascript(js, null));
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---------- Google PKCE + Firebase Auth + Drive AppData Sync Helpers ----------
+
+    private static String randomUrlSafe(int byteCount) {
+        byte[] bytes = new byte[byteCount];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.encodeToString(bytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    }
+
+    private static String sha256Base64Url(String verifier) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] digest = md.digest(verifier.getBytes(StandardCharsets.US_ASCII));
+        return Base64.encodeToString(digest, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    }
+
+    private static JSONObject httpPostForm(String endpoint, Map<String, String> params) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> entry : params.entrySet()) {
+            if (sb.length() > 0) sb.append('&');
+            sb.append(URLEncoder.encode(entry.getKey(), "UTF-8"));
+            sb.append('=');
+            sb.append(URLEncoder.encode(entry.getValue(), "UTF-8"));
+        }
+        byte[] body = sb.toString().getBytes(StandardCharsets.UTF_8);
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setConnectTimeout(12000);
+        conn.setReadTimeout(15000);
+        conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write(body);
+        }
+        int code = conn.getResponseCode();
+        InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
+        String resp = in != null ? new String(readStreamBytes(in), StandardCharsets.UTF_8) : "{}";
+        conn.disconnect();
+        if (code < 200 || code >= 300) {
+            throw new IOException("HTTP " + code + ": " + resp);
+        }
+        return new JSONObject(resp);
+    }
+
+    private static JSONObject httpPostJson(String endpoint, JSONObject jsonBody, String bearerToken) throws Exception {
+        byte[] body = jsonBody.toString().getBytes(StandardCharsets.UTF_8);
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setConnectTimeout(12000);
+        conn.setReadTimeout(15000);
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        if (bearerToken != null) {
+            conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+        }
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write(body);
+        }
+        int code = conn.getResponseCode();
+        InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
+        String resp = in != null ? new String(readStreamBytes(in), StandardCharsets.UTF_8) : "{}";
+        conn.disconnect();
+        if (code < 200 || code >= 300) {
+            throw new IOException("HTTP " + code + ": " + resp);
+        }
+        return new JSONObject(resp);
+    }
+
+    private String ensureValidGoogleAccessToken(SharedPreferences auth) throws Exception {
+        String existing = auth.getString("google_access_token", "");
+        long expiryMs = auth.getLong("google_token_expiry", 0L);
+        if (!existing.isEmpty() && System.currentTimeMillis() < expiryMs - 60000L) {
+            return existing;
+        }
+        String refresh = auth.getString("google_refresh_token", "");
+        String clientId = auth.getString("oauth_client_id", "");
+        if (refresh.isEmpty() || clientId.isEmpty()) {
+            throw new IOException("Google Drive session expired — sign in again");
+        }
+        Map<String, String> params = new HashMap<>();
+        params.put("client_id", clientId);
+        params.put("refresh_token", refresh);
+        params.put("grant_type", "refresh_token");
+        JSONObject tokenJson = httpPostForm("https://oauth2.googleapis.com/token", params);
+        String nextAccess = tokenJson.optString("access_token", "");
+        long expiresIn = tokenJson.optLong("expires_in", 3500L);
+        if (nextAccess.isEmpty()) {
+            throw new IOException("Failed refreshing Google access token");
+        }
+        auth.edit()
+            .putString("google_access_token", nextAccess)
+            .putLong("google_token_expiry", System.currentTimeMillis() + expiresIn * 1000L)
+            .apply();
+        return nextAccess;
+    }
+
+    private String findDriveBackupFileId(String accessToken) throws Exception {
+        String query = URLEncoder.encode("name='" + DRIVE_BACKUP_NAME + "'", "UTF-8");
+        String urlStr = "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=" + query + "&fields=files(id,modifiedTime)";
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setConnectTimeout(12000);
+        conn.setReadTimeout(15000);
+        conn.setRequestProperty("Authorization", "Bearer " + accessToken);
+        int code = conn.getResponseCode();
+        InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
+        String resp = in != null ? new String(readStreamBytes(in), StandardCharsets.UTF_8) : "{}";
+        conn.disconnect();
+        if (code < 200 || code >= 300) {
+            throw new IOException("Drive lookup failed (" + code + ")");
+        }
+        JSONObject json = new JSONObject(resp);
+        JSONArray files = json.optJSONArray("files");
+        if (files != null && files.length() > 0) {
+            JSONObject first = files.optJSONObject(0);
+            if (first != null) return first.optString("id", "");
+        }
+        return "";
+    }
+
+    private String downloadDriveFile(String fileId, String accessToken) throws Exception {
+        String urlStr = "https://www.googleapis.com/drive/v3/files/" + fileId + "?alt=media";
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setConnectTimeout(12000);
+        conn.setReadTimeout(15000);
+        conn.setRequestProperty("Authorization", "Bearer " + accessToken);
+        int code = conn.getResponseCode();
+        InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
+        String resp = in != null ? new String(readStreamBytes(in), StandardCharsets.UTF_8) : "";
+        conn.disconnect();
+        if (code < 200 || code >= 300) {
+            throw new IOException("Drive download failed (" + code + ")");
+        }
+        return resp;
+    }
+
+    private void handleGoogleOAuthRedirect(Uri uri) {
+        String oauthErr = uri.getQueryParameter("error");
+        if (oauthErr != null && !oauthErr.isEmpty()) {
+            emitCloudEvent("signed_out", null, null, null, "Sign-in cancelled");
+            return;
+        }
+        final String code = uri.getQueryParameter("code");
+        final String state = uri.getQueryParameter("state");
+        if (code == null || code.isEmpty() || state == null) {
+            emitCloudEvent("error", null, null, null, "Missing OAuth authorization code");
+            return;
+        }
+
+        SharedPreferences auth = getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE);
+        final String savedState = auth.getString("pkce_state", "");
+        final String verifier = auth.getString("pkce_verifier", "");
+        final String clientId = auth.getString("oauth_client_id", "");
+        final String fbApiKey = auth.getString("firebase_api_key", "");
+        final String fbAuthDomain = auth.getString("firebase_auth_domain", "");
+
+        if (!state.equals(savedState) || verifier.isEmpty() || clientId.isEmpty() || fbApiKey.isEmpty()) {
+            emitCloudEvent("error", null, null, null, "OAuth verification mismatch");
+            return;
+        }
+
+        emitCloudEvent("signing_in", null, null, null, null);
+        networkExecutor.execute(() -> {
+            try {
+                Map<String, String> tokenParams = new HashMap<>();
+                tokenParams.put("client_id", clientId);
+                tokenParams.put("code", code);
+                tokenParams.put("code_verifier", verifier);
+                tokenParams.put("grant_type", "authorization_code");
+                tokenParams.put("redirect_uri", OAUTH_REDIRECT_URI);
+                JSONObject tokenJson = httpPostForm("https://oauth2.googleapis.com/token", tokenParams);
+
+                String googleAccess = tokenJson.optString("access_token", "");
+                String googleRefresh = tokenJson.optString("refresh_token", "");
+                String googleIdToken = tokenJson.optString("id_token", "");
+                long expiresIn = tokenJson.optLong("expires_in", 3500L);
+                if (googleAccess.isEmpty() || googleIdToken.isEmpty()) {
+                    throw new IOException("Incomplete Google token response");
+                }
+
+                // Sign in cleanly via Firebase Auth Identity Toolkit
+                JSONObject fbReq = new JSONObject();
+                fbReq.put("requestUri", "https://" + fbAuthDomain + "/__/auth/handler");
+                fbReq.put("postBody", "id_token=" + URLEncoder.encode(googleIdToken, "UTF-8") + "&providerId=google.com");
+                fbReq.put("returnSecureToken", true);
+                fbReq.put("returnIdpCredential", true);
+                JSONObject fbJson = httpPostJson(
+                    "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=" + URLEncoder.encode(fbApiKey, "UTF-8"),
+                    fbReq,
+                    null
+                );
+
+                String uid = fbJson.optString("localId", "");
+                String email = fbJson.optString("email", "");
+                String displayName = fbJson.optString("displayName", "Google User");
+                String photoUrl = fbJson.optString("photoUrl", "");
+                String fbIdToken = fbJson.optString("idToken", "");
+                String fbRefresh = fbJson.optString("refreshToken", "");
+                if (uid.isEmpty() || fbIdToken.isEmpty()) {
+                    throw new IOException("Firebase Auth did not return a user session");
+                }
+
+                SharedPreferences.Editor ed = auth.edit()
+                    .remove("pkce_state")
+                    .remove("pkce_verifier")
+                    .putString("firebase_uid", uid)
+                    .putString("email", email)
+                    .putString("display_name", displayName)
+                    .putString("photo_url", photoUrl)
+                    .putString("firebase_id_token", fbIdToken)
+                    .putString("firebase_refresh_token", fbRefresh)
+                    .putString("google_access_token", googleAccess)
+                    .putLong("google_token_expiry", System.currentTimeMillis() + expiresIn * 1000L);
+                if (!googleRefresh.isEmpty()) {
+                    ed.putString("google_refresh_token", googleRefresh);
+                }
+                ed.apply();
+
+                JSONObject acc = new JSONObject();
+                acc.put("firebaseUid", uid);
+                acc.put("email", email);
+                acc.put("displayName", displayName);
+                acc.put("photoUrl", photoUrl);
+                emitCloudEvent("signed_in", acc, null, null, null);
+
+                // Check if user already has an existing Drive appDataFolder backup
+                try {
+                    String fileId = findDriveBackupFileId(googleAccess);
+                    if (!fileId.isEmpty()) {
+                        String payload = downloadDriveFile(fileId, googleAccess);
+                        emitCloudEvent("signed_in", acc, null, payload, null);
+                    }
+                } catch (Exception ignored) {
+                }
+            } catch (Exception e) {
+                emitCloudEvent("error", null, null, null, e.getMessage() != null ? e.getMessage() : "Google sign-in failed");
+            }
+        });
+    }
+
+    // ---------- Notification Channels ----------
 
     private void ensureNotificationChannel() {
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -499,9 +798,9 @@ public class MainActivity extends Activity {
             PackageInfo info = Build.VERSION.SDK_INT >= 33
                 ? getPackageManager().getPackageInfo(getPackageName(), PackageManager.PackageInfoFlags.of(0))
                 : getPackageManager().getPackageInfo(getPackageName(), 0);
-            return info.versionName != null ? info.versionName : "1.0.0";
+            return info.versionName != null ? info.versionName : "1.1.0";
         } catch (Exception e) {
-            return "1.0.0";
+            return "1.1.0";
         }
     }
 
@@ -510,9 +809,9 @@ public class MainActivity extends Activity {
             PackageInfo info = Build.VERSION.SDK_INT >= 33
                 ? getPackageManager().getPackageInfo(getPackageName(), PackageManager.PackageInfoFlags.of(0))
                 : getPackageManager().getPackageInfo(getPackageName(), 0);
-            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? info.getLongVersionCode() : 1L;
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? info.getLongVersionCode() : 2L;
         } catch (Exception e) {
-            return 1L;
+            return 2L;
         }
     }
 
@@ -604,12 +903,200 @@ public class MainActivity extends Activity {
                 info.put("versionName", getInstalledVersionName());
                 info.put("versionCode", getInstalledVersionCode());
                 info.put("githubRepo", getString(R.string.github_repo));
+                info.put("firebaseApiKey", getString(R.string.firebase_api_key));
+                info.put("firebaseAuthDomain", getString(R.string.firebase_auth_domain));
+                info.put("firebaseProjectId", getString(R.string.firebase_project_id));
+                info.put("firebaseAppId", getString(R.string.firebase_app_id));
+                info.put("googleClientId", getString(R.string.google_client_id));
                 info.put("notificationsAllowed", canPostNotificationsNow());
                 info.put("canInstallPackages", Build.VERSION.SDK_INT < Build.VERSION_CODES.O || getPackageManager().canRequestPackageInstalls());
                 info.put("sdkInt", Build.VERSION.SDK_INT);
                 return info.toString();
             } catch (Exception e) {
                 return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public String getCloudAuthState() {
+            try {
+                SharedPreferences auth = getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE);
+                String uid = auth.getString("firebase_uid", "");
+                if (uid.isEmpty()) return "{}";
+                JSONObject acc = new JSONObject();
+                acc.put("firebaseUid", uid);
+                acc.put("email", auth.getString("email", ""));
+                acc.put("displayName", auth.getString("display_name", "Google User"));
+                acc.put("photoUrl", auth.getString("photo_url", ""));
+                JSONObject wrap = new JSONObject();
+                wrap.put("account", acc);
+                return wrap.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void startFirebaseGoogleSignIn(String clientId, String firebaseApiKey, String firebaseAuthDomain) {
+            if (clientId == null || clientId.trim().isEmpty() || firebaseApiKey == null || firebaseApiKey.trim().isEmpty()) {
+                emitCloudEvent("error", null, null, null, "Firebase & Google OAuth client ID not configured yet");
+                return;
+            }
+            try {
+                String verifier = randomUrlSafe(32);
+                String challenge = sha256Base64Url(verifier);
+                String state = randomUrlSafe(16);
+                getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE).edit()
+                    .putString("pkce_verifier", verifier)
+                    .putString("pkce_state", state)
+                    .putString("oauth_client_id", clientId.trim())
+                    .putString("firebase_api_key", firebaseApiKey.trim())
+                    .putString("firebase_auth_domain", firebaseAuthDomain != null ? firebaseAuthDomain.trim() : "")
+                    .apply();
+
+                String scope = URLEncoder.encode("openid email profile https://www.googleapis.com/auth/drive.appdata", "UTF-8");
+                String authUrl = "https://accounts.google.com/o/oauth2/v2/auth"
+                    + "?client_id=" + URLEncoder.encode(clientId.trim(), "UTF-8")
+                    + "&redirect_uri=" + URLEncoder.encode(OAUTH_REDIRECT_URI, "UTF-8")
+                    + "&response_type=code"
+                    + "&scope=" + scope
+                    + "&code_challenge=" + URLEncoder.encode(challenge, "UTF-8")
+                    + "&code_challenge_method=S256"
+                    + "&state=" + URLEncoder.encode(state, "UTF-8")
+                    + "&access_type=offline"
+                    + "&prompt=" + URLEncoder.encode("select_account consent", "UTF-8");
+
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)));
+                    } catch (Exception e) {
+                        emitCloudEvent("error", null, null, null, "No browser available for Google sign-in");
+                    }
+                });
+            } catch (Exception e) {
+                emitCloudEvent("error", null, null, null, "Unable to initiate Google OAuth");
+            }
+        }
+
+        @JavascriptInterface
+        public void signOutFirebaseGoogle() {
+            getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE).edit().clear().apply();
+            emitCloudEvent("signed_out", null, null, null, null);
+        }
+
+        @JavascriptInterface
+        public void syncStateToDrive(String jsonPayload) {
+            if (jsonPayload == null || jsonPayload.isEmpty()) return;
+            SharedPreferences auth = getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE);
+            networkExecutor.execute(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    String token = ensureValidGoogleAccessToken(auth);
+                    String fileId = findDriveBackupFileId(token);
+                    byte[] data = jsonPayload.getBytes(StandardCharsets.UTF_8);
+
+                    if (!fileId.isEmpty()) {
+                        conn = (HttpURLConnection) new URL(
+                            "https://www.googleapis.com/upload/drive/v3/files/" + fileId + "?uploadType=media"
+                        ).openConnection();
+                        conn.setRequestMethod("PATCH");
+                        conn.setDoOutput(true);
+                        conn.setConnectTimeout(12000);
+                        conn.setReadTimeout(20000);
+                        conn.setRequestProperty("Authorization", "Bearer " + token);
+                        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                        try (OutputStream out = conn.getOutputStream()) {
+                            out.write(data);
+                        }
+                    } else {
+                        String boundary = "expend_sync_" + System.currentTimeMillis();
+                        JSONObject meta = new JSONObject();
+                        meta.put("name", DRIVE_BACKUP_NAME);
+                        meta.put("parents", new JSONArray().put("appDataFolder"));
+                        String head = "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+                            + meta.toString() + "\r\n--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n";
+                        String tail = "\r\n--" + boundary + "--";
+                        conn = (HttpURLConnection) new URL(
+                            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
+                        ).openConnection();
+                        conn.setRequestMethod("POST");
+                        conn.setDoOutput(true);
+                        conn.setConnectTimeout(12000);
+                        conn.setReadTimeout(20000);
+                        conn.setRequestProperty("Authorization", "Bearer " + token);
+                        conn.setRequestProperty("Content-Type", "multipart/related; boundary=" + boundary);
+                        try (OutputStream out = conn.getOutputStream()) {
+                            out.write(head.getBytes(StandardCharsets.UTF_8));
+                            out.write(data);
+                            out.write(tail.getBytes(StandardCharsets.UTF_8));
+                        }
+                    }
+                    int code = conn.getResponseCode();
+                    if (code < 200 || code >= 300) {
+                        throw new IOException("Drive sync failed (" + code + ")");
+                    }
+                    String syncedAt = java.time.Instant.now().toString();
+                    emitCloudEvent("signed_in", null, syncedAt, null, null);
+                } catch (Exception e) {
+                    emitCloudEvent("error", null, null, null, e.getMessage() != null ? e.getMessage() : "Sync failed");
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void restoreStateFromDrive() {
+            SharedPreferences auth = getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE);
+            networkExecutor.execute(() -> {
+                try {
+                    String token = ensureValidGoogleAccessToken(auth);
+                    String fileId = findDriveBackupFileId(token);
+                    if (fileId.isEmpty()) {
+                        emitCloudEvent("signed_in", null, null, null, "No cloud backup found yet");
+                        return;
+                    }
+                    String payload = downloadDriveFile(fileId, token);
+                    emitCloudEvent("signed_in", null, null, payload, null);
+                } catch (Exception e) {
+                    emitCloudEvent("error", null, null, null, e.getMessage() != null ? e.getMessage() : "Restore failed");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void shareImageWithText(String title, String text, String pngBase64) {
+            if (pngBase64 == null || pngBase64.isEmpty()) {
+                shareText(title, text);
+                return;
+            }
+            try {
+                String cleanB64 = pngBase64;
+                int comma = pngBase64.indexOf(',');
+                if (comma > 0) {
+                    cleanB64 = pngBase64.substring(comma + 1);
+                }
+                byte[] imgBytes = Base64.decode(cleanB64, Base64.DEFAULT);
+                File shareDir = new File(getCacheDir(), "share");
+                if (!shareDir.exists()) shareDir.mkdirs();
+                File outFile = new File(shareDir, "expend-breakdown.png");
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    fos.write(imgBytes);
+                }
+                Uri contentUri = Uri.parse("content://" + ExpendShareProvider.AUTHORITY + "/expend-breakdown.png");
+
+                runOnUiThread(() -> {
+                    Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                    sendIntent.setType("image/png");
+                    sendIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+                    sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
+                    sendIntent.putExtra(Intent.EXTRA_TEXT, text);
+                    sendIntent.setClipData(ClipData.newRawUri(title, contentUri));
+                    sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(sendIntent, title));
+                });
+            } catch (Exception e) {
+                shareText(title, text);
             }
         }
 

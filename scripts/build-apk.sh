@@ -48,12 +48,12 @@ aapt2 link \
   --min-sdk-version 26 \
   --target-sdk-version 35
 
-echo "3/5 Compiling MainActivity.java (javac)..."
+echo "3/5 Compiling Android Java sources (javac)..."
 javac --release 17 \
   -cp "$ANDROID_JAR" \
   -d "$BUILD_TMP/classes" \
   "$BUILD_TMP/gen/com/expend/app/R.java" \
-  "$ANDROID_DIR/app/src/main/java/com/expend/app/MainActivity.java"
+  $(find "$ANDROID_DIR/app/src/main/java" -name '*.java')
 
 echo "4/5 Converting bytecode to DEX (d8)..."
 d8 --release --min-api 26 --lib "$ANDROID_JAR" --output "$BUILD_TMP/dex" \

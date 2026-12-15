@@ -3,7 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, Download, RotateCcw, X } from 'lucide-react';
 import { useTabStore } from './hooks/useTabStore';
 import { useAppUpdater } from './hooks/useAppUpdater';
+import { useCloudSync } from './hooks/useCloudSync';
 import { useBackHandler } from './hooks/useBackHandler';
+import { hasUserLedgerEntries } from './engine/firebaseGoogleSync';
 import { TopBar } from './components/TopBar';
 import { FloatingDock, type ActiveTab } from './components/FloatingDock';
 import { HomeView } from './components/HomeView';
@@ -14,8 +16,11 @@ import { FriendDrawer } from './components/FriendDrawer';
 import { SettingsSheet } from './components/SettingsSheet';
 import { CircleSimplifySheet } from './components/CircleSimplifySheet';
 import { UpdateSheet } from './components/UpdateSheet';
+import { OnboardingOverlay } from './components/OnboardingOverlay';
 import type { Expense, ExpenseType } from './types/ledger';
 import { SPRING_EXPRESSIVE, SPRING_SHEET, TAB_GLIDE_TRANSITION } from './design/motion';
+
+const ONBOARDING_DONE_KEY = 'expend_onboarding_done';
 
 const TAB_ORDER: Record<ActiveTab, number> = {
   home: 0,
@@ -63,7 +68,6 @@ export function App() {
     deleteSettlement,
     updateSettings,
     clearAndStartFresh,
-    loadSampleData,
     importAppState,
   } = useTabStore();
 
@@ -77,14 +81,41 @@ export function App() {
   const [simplifyOpen, setSimplifyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState<boolean>(() => {
+    try {
+      const done = window.localStorage.getItem(ONBOARDING_DONE_KEY) === '1';
+      if (done) return false;
+      return !hasUserLedgerEntries(state);
+    } catch {
+      return false;
+    }
+  });
 
   const handleOpenUpdates = useCallback(() => setUpdatesOpen(true), []);
   const handleCloseUpdates = useCallback(() => setUpdatesOpen(false), []);
+  const handleCompleteOnboarding = useCallback(() => {
+    setOnboardingOpen(false);
+    try {
+      window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+    } catch {
+      // Ignore storage denial
+    }
+  }, []);
+  const handleReplayOnboarding = useCallback(() => {
+    setSettingsOpen(false);
+    setOnboardingOpen(true);
+  }, []);
 
   const updater = useAppUpdater({
     autoCheckEnabled: state.settings.autoCheckUpdates !== false,
     notificationsEnabled: state.settings.releaseNotifications !== false,
     onOpenUpdatesSheet: handleOpenUpdates,
+    onShowInfo: showInfoToast,
+  });
+
+  const cloudSync = useCloudSync({
+    state,
+    onImportRemoteState: importAppState,
     onShowInfo: showInfoToast,
   });
 
@@ -195,9 +226,7 @@ export function App() {
           onOpenSettings={handleOpenSettings}
           themeId={state.settings.themeId}
           expenses={state.expenses}
-          showDemoPill={state.isSampleData && !state.sampleBannerDismissed}
           hasUpdateAvailable={updater.hasUpdate}
-          onClearDemo={clearAndStartFresh}
         />
 
         <main className="relative z-10 flex-1 overflow-x-clip app-scroll">
@@ -455,7 +484,6 @@ export function App() {
         state={state}
         onClose={handleCloseSettings}
         onUpdateSettings={updateSettings}
-        onLoadSampleData={loadSampleData}
         onClearAllData={clearAndStartFresh}
         onImportState={importAppState}
         onShowInfo={showInfoToast}
@@ -463,7 +491,29 @@ export function App() {
         hasUpdateAvailable={updater.hasUpdate}
         latestReleaseTag={updater.release?.tagName ?? null}
         onOpenUpdates={handleOpenUpdates}
+        onReplayOnboarding={handleReplayOnboarding}
+        cloudAccount={cloudSync.account}
+        cloudStatus={cloudSync.status}
+        cloudLastSyncedAt={cloudSync.lastSyncedAt}
+        cloudConfigured={cloudSync.isConfigured}
+        cloudHasPendingRestore={Boolean(cloudSync.pendingRestorePrompt)}
+        onSignInGoogle={() => void cloudSync.signInWithGoogle()}
+        onSyncNow={() => void cloudSync.syncNow(true)}
+        onRestoreCloud={() => void cloudSync.restoreFromCloud()}
+        onSignOutCloud={cloudSync.signOut}
+        onConfirmRestorePending={cloudSync.confirmRestorePending}
+        onDismissPendingRestore={cloudSync.dismissPendingRestoreKeepLocal}
       />
+
+      <AnimatePresence>
+        {onboardingOpen && (
+          <OnboardingOverlay
+            open={onboardingOpen}
+            currency={state.settings.currency}
+            onComplete={handleCompleteOnboarding}
+          />
+        )}
+      </AnimatePresence>
 
       <UpdateSheet
         open={updatesOpen}

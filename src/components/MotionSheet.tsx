@@ -122,30 +122,32 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
         className="relative z-10 w-full max-w-[430px] flex justify-center"
         style={{ willChange: 'transform' }}
       >
-        {asForm ? (
-          <motion.form
-            onSubmit={onSubmit}
-            style={{
-              y: dragY,
-              overscrollBehavior: 'contain',
-              willChange: 'transform',
-            }}
-            className={`sheet-surface w-full ${maxHeightClass} rounded-t-[32px] flex flex-col overflow-hidden`}
-          >
-            {children(handleObject)}
-          </motion.form>
-        ) : (
-          <motion.div
-            style={{
-              y: dragY,
-              overscrollBehavior: 'contain',
-              willChange: 'transform',
-            }}
-            className={`sheet-surface w-full ${maxHeightClass} rounded-t-[32px] flex flex-col overflow-hidden`}
-          >
-            {children(handleObject)}
-          </motion.div>
-        )}
+          {asForm ? (
+            <motion.form
+              onSubmit={onSubmit}
+              style={{
+                y: dragY,
+                maxHeight: 'min(92dvh, calc(var(--vvh, 100dvh) - max(12px, var(--safe-top))))',
+                overscrollBehavior: 'contain',
+                willChange: 'transform',
+              }}
+              className={`sheet-surface w-full ${maxHeightClass} rounded-t-[32px] flex flex-col overflow-hidden`}
+            >
+              {children(handleObject)}
+            </motion.form>
+          ) : (
+            <motion.div
+              style={{
+                y: dragY,
+                maxHeight: 'min(92dvh, calc(var(--vvh, 100dvh) - max(12px, var(--safe-top))))',
+                overscrollBehavior: 'contain',
+                willChange: 'transform',
+              }}
+              className={`sheet-surface w-full ${maxHeightClass} rounded-t-[32px] flex flex-col overflow-hidden`}
+            >
+              {children(handleObject)}
+            </motion.div>
+          )}
       </motion.div>
     </div>
   );

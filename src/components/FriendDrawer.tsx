@@ -21,9 +21,11 @@ import { SPRING_SNAPPY } from '../design/motion';
 import { getFriendAvatarStyle, getGroupedCardRadiusClass } from '../design/tokens';
 import { formatCurrency } from '../engine/currency';
 import { buildWhatsAppSummaryNote, formatRelativeDateLabel } from '../engine/ledger';
+import { renderFriendReceiptPngBase64, shareReceiptWithImage } from '../engine/receiptImage';
 import { AnimatedAmount } from './AnimatedAmount';
 import { MotionSheet } from './MotionSheet';
 import { triggerHaptic } from '../design/haptics';
+import { keepInputVisible } from '../hooks/useViewportKeyboard';
 
 interface FriendDrawerProps {
   ledger: FriendLedger | null;
@@ -79,18 +81,19 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
   const handleNativeShare = async () => {
     if (!ledger) return;
     const text = buildWhatsAppSummaryNote(ledger, currency);
-    const nativeShare =
-      window.ExpendNativeBridge?.shareText ?? window.TabNativeBridge?.shareText;
-    if (nativeShare) {
-      nativeShare(`expend summary · ${ledger.friend.name}`, text);
-      return;
-    }
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: `expend summary · ${ledger.friend.name}`, text });
-      } catch {
-        // User cancelled share sheet
-      }
+    const pngBase64 = renderFriendReceiptPngBase64(ledger, currency);
+    const slug = ledger.friend.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const result = await shareReceiptWithImage({
+      title: `expend · ${ledger.friend.name}`,
+      text,
+      pngBase64,
+      filename: `expend-${slug || 'friend'}-breakdown.png`,
+    });
+    triggerHaptic('confirm');
+    if (result === 'downloaded') {
+      onShowInfo('Receipt image saved & summary copied');
+    } else if (result === 'copied') {
+      onShowInfo('Breakdown summary copied');
     }
   };
 
@@ -172,8 +175,8 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                 </div>
               </div>
 
-              {/* Clean 3-Button Expressive Action Bar */}
-              <div className="mt-5 flex items-center justify-center gap-2">
+              {/* Clean Expressive Action Bar */}
+              <div className="mt-5 flex items-center justify-center gap-1.5">
                 {ledger.status !== 'settled' && (
                   <>
                     <motion.button
@@ -181,9 +184,9 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                       whileTap={{ scale: 0.96, borderRadius: '18px' }}
                       transition={SPRING_SNAPPY}
                       onClick={() => onSettle(ledger.friend.id, ledger.netBalance)}
-                      className="primary-solid-btn flex-1 min-h-[48px] px-4 rounded-full font-display font-bold text-[14px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="primary-solid-btn flex-1 min-h-[48px] px-3 rounded-full font-display font-bold text-[13.5px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Check className="w-4 h-4" strokeWidth={2.5} />
+                      <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
                       <span>Settle {formatCurrency(Math.abs(ledger.netBalance), currency)}</span>
                     </motion.button>
 
@@ -195,7 +198,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                         triggerHaptic('tick');
                         setPartialOpen((v) => !v);
                       }}
-                      className="min-h-[48px] px-4 rounded-full font-semibold text-[13.5px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="min-h-[48px] px-3.5 rounded-full font-semibold text-[13px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
                       style={{
                         backgroundColor: partialOpen
                           ? 'var(--md-primary-container)'
@@ -205,7 +208,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                           : 'var(--md-on-surface)',
                       }}
                     >
-                      <HandCoins className="w-4 h-4" />
+                      <HandCoins className="w-4 h-4 shrink-0" />
                       <span>Partial</span>
                     </motion.button>
                   </>
@@ -228,18 +231,16 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                   <span>{copied ? 'Copied' : ledger.status === 'settled' ? 'Copy summary' : ''}</span>
                 </motion.button>
 
-                {(Boolean(window.ExpendNativeBridge?.shareText ?? window.TabNativeBridge?.shareText) || typeof navigator.share === 'function') && (
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.94 }}
-                    transition={SPRING_SNAPPY}
-                    onClick={handleNativeShare}
-                    aria-label="Share note"
-                    className="w-12 h-12 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
-                  >
-                    <Share2 className="w-4 h-4" />
-                  </motion.button>
-                )}
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  transition={SPRING_SNAPPY}
+                  onClick={() => void handleNativeShare()}
+                  aria-label="Share breakdown receipt"
+                  className="w-12 h-12 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
+                >
+                  <Share2 className="w-4 h-4" />
+                </motion.button>
               </div>
 
               {/* Partial Settlement Inline Input (GPU transform expansion) */}
@@ -266,6 +267,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                         max={Math.abs(ledger.netBalance)}
                         autoFocus
                         value={partialInput}
+                        onFocus={(e) => keepInputVisible(e.currentTarget)}
                         onChange={(e) => setPartialInput(e.target.value)}
                         placeholder={`Up to ${Math.abs(ledger.netBalance)}`}
                         aria-label="Partial settlement amount"

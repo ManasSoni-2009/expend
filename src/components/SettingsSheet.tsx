@@ -4,8 +4,13 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
+  Compass,
   Database,
   Download,
+  LogOut,
   Moon,
   RotateCcw,
   Sun,
@@ -13,7 +18,9 @@ import {
 } from 'lucide-react';
 import { APP_BRAND } from '../config/release';
 import type { CurrencySymbol, Settings, TabAppState, ThemeId } from '../types/ledger';
+import type { CloudAccount, CloudSyncStatus } from '../engine/firebaseGoogleSync';
 import { triggerHaptic } from '../design/haptics';
+import { keepInputVisible } from '../hooks/useViewportKeyboard';
 import { MotionSheet } from './MotionSheet';
 import { SegmentedPill } from './SegmentedPill';
 import { SPRING_SNAPPY } from '../design/motion';
@@ -29,7 +36,6 @@ interface SettingsSheetProps {
   state: TabAppState;
   onClose: () => void;
   onUpdateSettings: (partial: Partial<Settings>) => void;
-  onLoadSampleData: () => void;
   onClearAllData: () => void;
   onImportState: (next: TabAppState) => void;
   onShowInfo: (msg: string) => void;
@@ -37,6 +43,18 @@ interface SettingsSheetProps {
   hasUpdateAvailable?: boolean;
   latestReleaseTag?: string | null;
   onOpenUpdates: () => void;
+  onReplayOnboarding: () => void;
+  cloudAccount: CloudAccount | null;
+  cloudStatus: CloudSyncStatus;
+  cloudLastSyncedAt: string | null;
+  cloudConfigured: boolean;
+  cloudHasPendingRestore: boolean;
+  onSignInGoogle: () => void;
+  onSyncNow: () => void;
+  onRestoreCloud: () => void;
+  onSignOutCloud: () => void;
+  onConfirmRestorePending: () => void;
+  onDismissPendingRestore: () => void;
 }
 
 const CURRENCIES: CurrencySymbol[] = ['₹', '$', '€', '£'];
@@ -81,7 +99,6 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
   state,
   onClose,
   onUpdateSettings,
-  onLoadSampleData,
   onClearAllData,
   onImportState,
   onShowInfo,
@@ -89,6 +106,18 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
   hasUpdateAvailable = false,
   latestReleaseTag = null,
   onOpenUpdates,
+  onReplayOnboarding,
+  cloudAccount,
+  cloudStatus,
+  cloudLastSyncedAt,
+  cloudConfigured,
+  cloudHasPendingRestore,
+  onSignInGoogle,
+  onSyncNow,
+  onRestoreCloud,
+  onSignOutCloud,
+  onConfirmRestorePending,
+  onDismissPendingRestore,
 }) => {
   const { settings } = state;
   const [budgetStr, setBudgetStr] = useState(
@@ -302,6 +331,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                         type="number"
                         inputMode="numeric"
                         value={budgetStr}
+                        onFocus={(e) => keepInputVisible(e.currentTarget)}
                         onChange={(e) => setBudgetStr(e.target.value)}
                         onBlur={handleBudgetBlurOrSave}
                         placeholder="Optional"
@@ -414,7 +444,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                       </AnimatePresence>
                     </div>
 
-                    {/* Row 2: Reset Data */}
+                    {/* Row 2: Clear Local Data */}
                     <div
                       className={`matte-well ${getGroupedCardRadiusClass(1, 2)} overflow-hidden`}
                     >
@@ -435,7 +465,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                               Reset data
                             </div>
                             <div className="text-[11.5px] text-[var(--md-on-surface-variant)]">
-                              Demo data or clear ledger
+                              Erase local entries &amp; start fresh
                             </div>
                           </div>
                         </div>
@@ -459,18 +489,6 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                             <button
                               type="button"
                               onClick={() => {
-                                onLoadSampleData();
-                                onClose();
-                              }}
-                              className="min-h-[36px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 card-surface text-[var(--md-on-surface)] cursor-pointer"
-                            >
-                              <span>Load demo data</span>
-                              <ChevronRight className="w-3.5 h-3.5 opacity-55" />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
                                 if (!confirmClear) {
                                   triggerHaptic('tick');
                                   setConfirmClear(true);
@@ -489,7 +507,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                               }}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                              <span>{confirmClear ? 'Confirm clear all' : 'Clear all'}</span>
+                              <span>{confirmClear ? 'Confirm erase all' : 'Clear all data'}</span>
                               <ChevronRight className="w-3.5 h-3.5 opacity-60" />
                             </button>
                           </motion.div>
@@ -499,56 +517,218 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                   </div>
                 </section>
 
-                {/* 5. About expend & GitHub Release Updates */}
+                {/* 5. Optional Cloud Backup (Firebase Auth + Google Drive appDataFolder) */}
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[13px] font-medium text-[var(--md-on-surface-variant)]">
+                      Cloud backup
+                    </span>
+                    <span className="text-[11px] font-medium text-[var(--md-on-surface-variant)] opacity-70">
+                      Optional · Drive appData
+                    </span>
+                  </div>
+
+                  <div className="matte-well rounded-[24px] p-4 space-y-3">
+                    {!cloudAccount ? (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-full bg-[var(--md-surface-container)] flex items-center justify-center text-[var(--md-primary)] shrink-0">
+                            <Cloud className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[14px] font-semibold text-[var(--md-on-surface)]">
+                              Firebase &amp; Google Drive
+                            </div>
+                            <div className="text-[11.5px] text-[var(--md-on-surface-variant)]">
+                              {cloudConfigured
+                                ? 'Private encrypted sync across devices'
+                                : 'Add Firebase project keys to enable'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.95 }}
+                          transition={SPRING_SNAPPY}
+                          disabled={cloudStatus === 'signing_in'}
+                          onClick={onSignInGoogle}
+                          className="primary-solid-btn min-h-[38px] px-3.5 rounded-full text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
+                        >
+                          {cloudStatus === 'signing_in' ? 'Signing in...' : 'Sign in'}
+                        </motion.button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            {cloudAccount.photoUrl ? (
+                              <img
+                                src={cloudAccount.photoUrl}
+                                alt={cloudAccount.displayName}
+                                className="w-9 h-9 rounded-full shrink-0 object-cover"
+                              />
+                            ) : (
+                              <div
+                                className="w-9 h-9 rounded-full flex items-center justify-center font-display font-bold text-sm shrink-0"
+                                style={{
+                                  backgroundColor: 'var(--md-primary-container)',
+                                  color: 'var(--md-on-primary-container)',
+                                }}
+                              >
+                                {(cloudAccount.displayName || cloudAccount.email || 'G')
+                                  .charAt(0)
+                                  .toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[14px] font-semibold text-[var(--md-on-surface)] truncate">
+                                {cloudAccount.displayName}
+                              </div>
+                              <div className="text-[11.5px] text-[var(--md-on-surface-variant)] truncate">
+                                {cloudAccount.email}
+                                {cloudLastSyncedAt
+                                  ? ` · Synced ${new Date(cloudLastSyncedAt).toLocaleTimeString('en-US', {
+                                      hour: 'numeric',
+                                      minute: '2-digit',
+                                    })}`
+                                  : ''}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={onSignOutCloud}
+                            aria-label="Sign out of Google backup"
+                            className="w-9 h-9 rounded-full card-surface flex items-center justify-center text-[var(--md-on-surface-variant)] hover:text-[var(--md-owe-fg)] cursor-pointer shrink-0"
+                          >
+                            <LogOut className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {cloudHasPendingRestore && (
+                          <div className="card-surface rounded-[16px] p-3 flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-medium text-[var(--md-on-surface)]">
+                              Existing Drive backup found
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={onConfirmRestorePending}
+                                className="min-h-[30px] px-2.5 rounded-full text-[11px] font-bold cursor-pointer"
+                                style={{
+                                  backgroundColor: 'var(--md-primary-container)',
+                                  color: 'var(--md-on-primary-container)',
+                                }}
+                              >
+                                Restore
+                              </button>
+                              <button
+                                type="button"
+                                onClick={onDismissPendingRestore}
+                                className="min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold matte-pill cursor-pointer"
+                              >
+                                Keep local
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={cloudStatus === 'syncing' || cloudStatus === 'restoring'}
+                            onClick={onSyncNow}
+                            className="flex-1 min-h-[36px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 card-surface text-[var(--md-on-surface)] cursor-pointer disabled:opacity-50"
+                          >
+                            <CloudUpload className="w-3.5 h-3.5 text-[var(--md-primary)]" />
+                            <span>{cloudStatus === 'syncing' ? 'Syncing...' : 'Sync now'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cloudStatus === 'syncing' || cloudStatus === 'restoring'}
+                            onClick={onRestoreCloud}
+                            className="flex-1 min-h-[36px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 card-surface text-[var(--md-on-surface)] cursor-pointer disabled:opacity-50"
+                          >
+                            <CloudDownload className="w-3.5 h-3.5" />
+                            <span>{cloudStatus === 'restoring' ? 'Restoring...' : 'Restore'}</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </section>
+
+                {/* 6. About expend, Releases & Intro Tour */}
                 <section className="space-y-2">
                   <div className="text-[13px] font-medium text-[var(--md-on-surface-variant)]">
                     App
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('click');
-                      onClose();
-                      onOpenUpdates();
-                    }}
-                    className="matte-well w-full min-h-[58px] px-4 py-3 rounded-[24px] flex items-center justify-between gap-3 text-left cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <img
-                        src="./icons/expend-icon.svg"
-                        alt="expend"
-                        className="w-8 h-8 rounded-[10px] shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-[14px] font-semibold text-[var(--md-on-surface)] flex items-center gap-1.5">
-                          <span>{APP_BRAND.name}</span>
-                          <span className="text-[12px] font-normal text-[var(--md-on-surface-variant)] tabular-nums">
-                            v{appVersion}
-                          </span>
-                        </div>
-                        <div className="text-[11.5px] text-[var(--md-on-surface-variant)] truncate">
-                          {hasUpdateAvailable && latestReleaseTag
-                            ? `Update ${latestReleaseTag} ready on GitHub`
-                            : 'Updates, notifications & release notes'}
+                  <div className="flex flex-col gap-[3px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('click');
+                        onClose();
+                        onOpenUpdates();
+                      }}
+                      className={`matte-well w-full min-h-[58px] px-4 py-3 ${getGroupedCardRadiusClass(0, 2)} flex items-center justify-between gap-3 text-left cursor-pointer`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <img
+                          src="./icons/expend-icon.svg"
+                          alt="expend"
+                          className="w-8 h-8 rounded-[10px] shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-semibold text-[var(--md-on-surface)] flex items-center gap-1.5">
+                            <span>{APP_BRAND.name}</span>
+                            <span className="text-[12px] font-normal text-[var(--md-on-surface-variant)] tabular-nums">
+                              v{appVersion}
+                            </span>
+                          </div>
+                          <div className="text-[11.5px] text-[var(--md-on-surface-variant)] truncate">
+                            {hasUpdateAvailable && latestReleaseTag
+                              ? `Update ${latestReleaseTag} ready on GitHub`
+                              : 'Updates, notifications & release notes'}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {hasUpdateAvailable ? (
-                      <span
-                        className="px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
-                        style={{
-                          backgroundColor: 'var(--md-primary-container)',
-                          color: 'var(--md-on-primary-container)',
-                        }}
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>Update</span>
-                      </span>
-                    ) : (
+                      {hasUpdateAvailable ? (
+                        <span
+                          className="px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                          style={{
+                            backgroundColor: 'var(--md-primary-container)',
+                            color: 'var(--md-on-primary-container)',
+                          }}
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Update</span>
+                        </span>
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-[var(--md-on-surface-variant)] opacity-60 shrink-0" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tick');
+                        onReplayOnboarding();
+                      }}
+                      className={`matte-well w-full min-h-[50px] px-4 py-2.5 ${getGroupedCardRadiusClass(1, 2)} flex items-center justify-between gap-3 text-left cursor-pointer`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Compass className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
+                        <span className="text-[13.5px] font-medium text-[var(--md-on-surface)]">
+                          Replay quick tour
+                        </span>
+                      </div>
                       <ChevronRight className="w-4 h-4 text-[var(--md-on-surface-variant)] opacity-60 shrink-0" />
-                    )}
-                  </button>
+                    </button>
+                  </div>
                 </section>
               </div>
             </>

@@ -13,9 +13,7 @@ interface TopBarProps {
   onOpenSettings: () => void;
   themeId: ThemeId;
   expenses: Expense[];
-  showDemoPill: boolean;
   hasUpdateAvailable?: boolean;
-  onClearDemo: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = memo(({
@@ -24,9 +22,7 @@ export const TopBar: React.FC<TopBarProps> = memo(({
   onOpenSettings,
   themeId,
   expenses,
-  showDemoPill,
   hasUpdateAvailable = false,
-  onClearDemo,
 }) => {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -170,19 +166,8 @@ export const TopBar: React.FC<TopBarProps> = memo(({
           </AnimatePresence>
         </div>
 
-        {/* Right Controls: Optional Quiet Demo Pill + Matte Preferences Circle */}
+        {/* Right Controls: Matte Preferences Circle */}
         <div className="flex items-center gap-2 shrink-0">
-          {showDemoPill && (
-            <button
-              type="button"
-              onClick={onClearDemo}
-              aria-label="Clear sample demo data"
-              className="min-h-[32px] px-3 rounded-full text-[11.5px] font-medium card-surface text-[var(--md-on-surface-variant)] hover:text-[var(--md-on-surface)] transition-colors cursor-pointer"
-            >
-              Demo · Clear
-            </button>
-          )}
-
           <motion.button
             type="button"
             whileTap={{ scale: 0.92 }}

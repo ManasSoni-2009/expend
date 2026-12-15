@@ -2,6 +2,24 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.0] — 2026-12-15
+
+### Interactive Onboarding & Clean Production Launch
+- Added a 4-step interactive onboarding tour (`OnboardingOverlay`) with a playable ₹1,200 friend splitter and live swipe-to-settle sandbox demonstrating zero double-counting, replayable anytime under **Preferences → App → Replay quick tour**.
+- Removed demo sample datasets and demo pills from production installs so fresh launches open cleanly at `₹0` (fixtures kept isolated in `tests/`).
+
+### Breakdown PNG Receipts & Clean Share Summaries
+- Upgraded friend and group settle-up share actions with structured multi-line WhatsApp/UPI breakdowns and high-DPI generated PNG math receipt images (`receiptImage.ts`).
+- Added native Android `ExpendShareProvider` (`ContentProvider` / `image/png` `ACTION_SEND`) in `MainActivity.java` with Web Share API `files` fallback.
+
+### Quick Log Polish & Soft-Keyboard Handling
+- Rewrote `SegmentedPill` to glide strictly along its horizontal track axis without diagonal jumps when `QuickAddSheet` resizes across `Solo`, `Friend paid`, and `I paid`.
+- Refined `Quick type` toggle spacing and added `useViewportKeyboard` + native `WindowInsets` IME listeners so Amount and inline `+ New` friend inputs scroll cleanly into view above soft keyboards.
+
+### Optional Firebase Auth + Google Drive Cloud Sync (Preferences)
+- Added Preferences-only optional Google Sign-In via Firebase Authentication (`accounts:signInWithIdp`) + PKCE (`com.expend.app:/oauth2redirect`) and encrypted hidden Google Drive `appDataFolder` JSON backup & restore (`expend-ledger-backup.json`).
+- Bumped Android release metadata to `v1.1.0` (`versionCode = 2`).
+
 ## [v1.0.0] — 2026-12-15
 
 ### Brand & Android Release Packaging

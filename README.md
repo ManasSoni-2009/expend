@@ -36,10 +36,12 @@ Built with **React 19 + TypeScript + Tailwind CSS + Framer Motion** and packaged
 - Solves **Minimum-Cash-Flow** transfers (`Simplify N tabs -> M payments`) while keeping every person's net balance 100% invariant.
 - Supports atomic, Undo-safe in-app tab rewiring (`Simplify in app`), direct `"With other friends"` peer tracking inside friend drawers, and one-tap WhatsApp / UPI share summaries.
 
-### Material 3 Expressive UI & 120Hz Motion
-- **Matte Tonal Surfaces**: Zero glossy gradients or noisy card clutter; Android 16 Material 3 Expressive contiguous grouped cards (`24px` outer caps / `6px` inner seams / `3px` gaps) and opaque drag-to-dismiss sheets with background scale-back.
+### Material 3 Expressive UI, Onboarding & 120Hz Motion
+- **Interactive Game-Like Onboarding**: Playable bill-splitting & swipe-to-settle sandbox on first run (replayable in **Preferences**), starting fresh installs at a clean `₹0` slate.
+- **Visual Receipt PNG Shares**: One-tap share sends clean itemized breakdowns alongside a rendered high-DPI PNG receipt card via Android `FileProvider` or Web Share API.
+- **Matte Tonal Surfaces**: Zero glossy gradients or noisy card clutter; Android 16 Material 3 Expressive contiguous grouped cards (`24px` outer caps / `6px` inner seams / `3px` gaps) and opaque drag-to-dismiss sheets with soft-keyboard viewport awareness.
 - **6 Dynamic Palettes (Dark & Light)**: Electric Sage, Digital Lavender, Tangerine Bloom, Cobalt Mist, Rose Quartz, and high-contrast Monochrome Ink.
-- **Interactive Analytics**: Touch-scrubbable 7-day & monthly spend chart (`Ledger`), integrated category bars, inline `"Quick type"` smart parser (`250 to Rahul momos`, `1200 Rahul paid split Aman Dev dinner`), and local JSON/CSV backup & restore (`Downloads/expend/`).
+- **Interactive Analytics & Local/Drive Backup**: Touch-scrubbable 7-day & monthly spend chart (`Ledger`), integrated category bars, inline `"Quick type"` smart parser (`250 to Rahul momos`, `1200 Rahul paid split Aman Dev dinner`), JSON/CSV backup (`Downloads/expend/`), and optional Firebase + Google Drive `appDataFolder` cloud sync in **Preferences**.
 
 ### Built-In GitHub Releases Auto-Updater & Tray Alerts
 - Periodically checks [`ManasSoni-2009/expend` Releases](https://github.com/ManasSoni-2009/expend/releases/latest) on launch or on-demand from **Preferences → App → `expend`**.
@@ -90,4 +92,6 @@ bash scripts/build-apk.sh
 
 ## Install on Android
 
-Download the latest signed APK from [**Releases**](https://github.com/ManasSoni-2009/expend/releases/latest) (`expend-v1.0.0.apk`), open it on your Android device (Android 8.0+), and grant *Install unknown apps* if prompted. Future releases can be downloaded and updated directly inside **expend**.
+Download the latest signed APK from [**Releases**](https://github.com/ManasSoni-2009/expend/releases/latest) (`expend-v1.1.0.apk`), open it on your Android device (Android 8.0+), and grant *Install unknown apps* if prompted. Future releases can be downloaded and updated directly inside **expend**.
+
+To enable optional Google Drive `appDataFolder` cloud backup on custom builds, add your Firebase project web config and Android/Web OAuth client ID in `src/config/release.ts` and `android/app/src/main/res/values/strings.xml`.

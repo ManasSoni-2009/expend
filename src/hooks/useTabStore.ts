@@ -17,7 +17,7 @@ import {
   getMonthlySummary,
   getTodayISO,
 } from '../engine/ledger';
-import { createDemoState, createEmptyState } from '../engine/demoData';
+import { createEmptyState } from '../engine/defaults';
 import { hydrateFromIndexedDB, loadInitialStateSync, schedulePersistState } from '../engine/storage';
 import { applyThemeToDocument, pickNextFriendColorToken } from '../design/tokens';
 import { triggerHaptic } from '../design/haptics';
@@ -386,24 +386,11 @@ export function useTabStore() {
 
   const clearAndStartFresh = useCallback(() => {
     setState((prev) => {
-      showUndoToast('Cleared sample data', prev);
+      showUndoToast('Cleared local ledger data', prev);
       return createEmptyState(prev.settings);
     });
     triggerHaptic('click');
   }, [showUndoToast]);
-
-  const loadSampleData = useCallback(() => {
-    setState((prev) => {
-      const demo = createDemoState();
-      return {
-        ...demo,
-        settings: prev.settings,
-      };
-    });
-    setSelectedMonth(getMonthKey(getTodayISO()));
-    triggerHaptic('confirm');
-    showInfoToast('Sample hangout data loaded');
-  }, [showInfoToast]);
 
   const importAppState = useCallback(
     (imported: TabAppState) => {
@@ -455,7 +442,6 @@ export function useTabStore() {
     updateSettings,
     dismissSampleBanner,
     clearAndStartFresh,
-    loadSampleData,
     importAppState,
   };
 }

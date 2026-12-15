@@ -373,12 +373,17 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
             onPointerUp={finishPointerDrag}
             onPointerCancel={finishPointerDrag}
             className="glass-navbar pointer-events-auto relative flex-1 min-w-0 h-[62px] rounded-full p-[5px] flex items-center overflow-hidden touch-none select-none"
+            style={{
+              border: '1px solid color-mix(in srgb, var(--md-on-surface) 10%, transparent)',
+              boxShadow: '0 10px 28px -6px rgba(0, 0, 0, 0.24)',
+            }}
           >
-            {/* Isolated Blur Backdrop (strictly on floating nav capsule) */}
+            {/* Isolated Blur Backdrop (strictly on floating nav capsule, Light & Dark aware) */}
             <span
               aria-hidden="true"
               className="glass-navbar-tint pointer-events-none absolute inset-0 rounded-full"
               style={{
+                backgroundColor: 'color-mix(in srgb, var(--md-surface-container) 88%, transparent)',
                 backdropFilter: 'blur(24px) saturate(150%)',
                 WebkitBackdropFilter: 'blur(24px) saturate(150%)',
               }}

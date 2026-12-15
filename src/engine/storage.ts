@@ -1,5 +1,5 @@
 import type { TabAppState } from '../types/ledger';
-import { createDemoState } from './demoData';
+import { createEmptyState } from './defaults';
 import { formatCurrency } from './currency';
 
 const STORAGE_KEY = 'expend_ledger_state_v1';
@@ -39,9 +39,9 @@ export function loadInitialStateSync(): TabAppState {
       }
     }
   } catch {
-    // Fallback to demo state if storage is unavailable or corrupted
+    // Fallback to clean empty state if storage is unavailable or corrupted
   }
-  return createDemoState();
+  return createEmptyState();
 }
 
 function openIDB(dbName = DB_NAME): Promise<IDBDatabase | null> {

@@ -600,60 +600,67 @@ export function computeSmartOffsets(
   };
 }
 
+export function getOpenCycleItems(ledger: FriendLedger): FriendTimelineItem[] {
+  const chrono = [...ledger.timeline].reverse();
+  let lastZero = -1;
+  chrono.forEach((item, i) => {
+    if (Math.abs(item.runningBalanceAfter) < 0.005) lastZero = i;
+  });
+  return chrono.slice(lastZero + 1);
+}
+
 export function buildWhatsAppSummaryNote(
   ledger: FriendLedger,
   currency: CurrencySymbol,
 ): string {
-  const { friend, netBalance, timeline, simplification } = ledger;
+  const { friend, netBalance, simplification } = ledger;
   const absTotal = formatCurrency(Math.abs(netBalance), currency);
 
-  const chrono = [...timeline].reverse();
-  let lastZero = -1;
-  chrono.forEach((item, i) => {
-    if (item.runningBalanceAfter === 0) lastZero = i;
-  });
-  const openExpenses = chrono
-    .slice(lastZero + 1)
-    .filter((item) => item.kind === 'expense')
-    .slice(-5);
-
   if (Math.abs(netBalance) < 0.005) {
-    return `Hey ${friend.name}! Zero open balance right now on expend.`;
+    return `*expend · ${friend.name}*\nAll settled up (${formatCurrency(0, currency)} open balance).`;
   }
 
-  const hasMutual = simplification.mutualOffset > 0;
-  if (hasMutual && openExpenses.length > 0) {
-    const terms = openExpenses
-      .map((item, idx) => {
-        const amt = formatCurrency(Math.abs(item.delta), currency);
-        if (item.delta >= 0) {
-          return idx === 0 ? `${item.title} (+${amt})` : `+ ${item.title} (${amt})`;
-        }
-        return idx === 0 ? `${item.title} (−${amt})` : `− ${item.title} (${amt})`;
-      })
-      .join(' ');
-    const settledNote =
-      simplification.netSettledInCycle !== 0
-        ? ` (adjusted for ${formatCurrency(Math.abs(simplification.netSettledInCycle), currency)} settled)`
-        : '';
-    return netBalance < 0
-      ? `Hey ${friend.name}! Simplified tab: ${terms}${settledNote} = ${absTotal} to send.`
-      : `Hey ${friend.name}! Simplified tab: ${terms}${settledNote} = ${absTotal} pending on expend.`;
+  const cycleItems = getOpenCycleItems(ledger).slice(-10);
+  const lines = cycleItems.map((item) => {
+    const signed = item.delta >= 0;
+    const prefix = signed ? '+' : '−';
+    const amt = formatCurrency(Math.abs(item.delta), currency);
+    const dateLabel = formatRelativeDateLabel(item.dateISO);
+    return `${prefix} ${item.title} (${dateLabel}): ${prefix}${amt}`;
+  });
+
+  const subtotalLines: string[] = [];
+  if (simplification.mutualOffset > 0 || simplification.netSettledInCycle !== 0) {
+    subtotalLines.push(
+      `Owed to you: +${formatCurrency(simplification.grossOwedToMe, currency)}`,
+    );
+    subtotalLines.push(
+      `You owe: −${formatCurrency(simplification.grossIOwe, currency)}`,
+    );
+    if (simplification.netSettledInCycle !== 0) {
+      const settledPrefix = simplification.netSettledInCycle > 0 ? '−' : '+';
+      subtotalLines.push(
+        `Settled in cycle: ${settledPrefix}${formatCurrency(
+          Math.abs(simplification.netSettledInCycle),
+          currency,
+        )}`,
+      );
+    }
   }
 
-  const breakdown = openExpenses
-    .map((item) => `${item.title} (${formatCurrency(Math.abs(item.delta), currency)})`)
-    .join(' + ');
+  const netLine =
+    netBalance < 0
+      ? `*Net: You owe ${friend.name} ${absTotal}*`
+      : `*Net: ${friend.name} owes you ${absTotal}*`;
 
-  if (netBalance < 0) {
-    return breakdown
-      ? `Hey ${friend.name}! Quick expend summary: ${breakdown} = ${absTotal}. Settling up!`
-      : `Hey ${friend.name}! Sending you ${absTotal} to settle up on expend.`;
-  }
-
-  return breakdown
-    ? `Hey ${friend.name}! Quick expend summary: ${breakdown} = ${absTotal} pending.`
-    : `Hey ${friend.name}! Quick reminder — ${absTotal} pending on expend.`;
+  const bodyBlocks = [
+    `*expend · Tab with ${friend.name}*`,
+    ...(lines.length > 0 ? ['', ...lines] : []),
+    '────────────────────',
+    ...subtotalLines,
+    netLine,
+  ];
+  return bodyBlocks.join('\n');
 }
 
 function makePairKey(a: string, b: string): string {
@@ -1135,14 +1142,14 @@ export function buildCirclePlanShareText(
   currency: CurrencySymbol,
 ): string {
   if (plan.simplifiedTransfers.length === 0) {
-    return 'Zero open balances across the group right now.';
+    return '*expend · Group Settle-Up*\nZero open balances across the group right now.';
   }
-  const header =
+  const subtitle =
     plan.paymentsSaved > 0
-      ? `Group settle-up (${plan.transfersBefore} tabs → ${plan.transfersAfter} payments):`
-      : `Group settle-up (${plan.transfersAfter} payments):`;
+      ? `Simplified ${plan.transfersBefore} tabs → ${plan.transfersAfter} payments`
+      : `${plan.transfersAfter} direct payments`;
   const lines = plan.simplifiedTransfers.map(
-    (t) => `• ${t.fromName} → ${t.toName}: ${formatCurrency(t.amount, currency)}`,
+    (t, idx) => `${idx + 1}. ${t.fromName} → ${t.toName}: ${formatCurrency(t.amount, currency)}`,
   );
-  return `${header}\n${lines.join('\n')}`;
+  return `*expend · Group Settle-Up*\n${subtitle}\n\n${lines.join('\n')}`;
 }
