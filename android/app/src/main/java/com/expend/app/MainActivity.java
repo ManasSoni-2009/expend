@@ -514,27 +514,112 @@ public class MainActivity extends Activity {
         return resp;
     }
 
+    private static String getParamOrFragment(Uri uri, String key) {
+        String val = uri.getQueryParameter(key);
+        if (val != null && !val.isEmpty()) {
+            return val;
+        }
+        String frag = uri.getEncodedFragment();
+        if (frag != null && !frag.isEmpty()) {
+            try {
+                String fragVal = Uri.parse("https://expend.local/?" + frag).getQueryParameter(key);
+                if (fragVal != null) {
+                    return fragVal;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return "";
+    }
+
     private void handleGoogleOAuthRedirect(Uri uri) {
-        String oauthErr = uri.getQueryParameter("error");
-        if (oauthErr != null && !oauthErr.isEmpty()) {
-            emitCloudEvent("signed_out", null, null, null, "Sign-in cancelled");
+        String oauthErr = getParamOrFragment(uri, "error");
+        if (!oauthErr.isEmpty()) {
+            String msg = "sign_in_cancelled".equals(oauthErr) || "access_denied".equals(oauthErr)
+                ? "Sign-in cancelled"
+                : oauthErr;
+            emitCloudEvent("signed_out", null, null, null, msg);
             return;
         }
-        final String code = uri.getQueryParameter("code");
-        final String state = uri.getQueryParameter("state");
-        if (code == null || code.isEmpty() || state == null) {
+
+        final String state = getParamOrFragment(uri, "state");
+        SharedPreferences auth = getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE);
+        final String savedState = auth.getString("pkce_state", "");
+        if (state.isEmpty() || !state.equals(savedState)) {
+            emitCloudEvent("error", null, null, null, "OAuth verification mismatch");
+            return;
+        }
+
+        // Fast-path: token payload handed back cleanly by our Firebase Hosting auth handler
+        final String directFirebaseIdToken = getParamOrFragment(uri, "firebaseIdToken");
+        if (!directFirebaseIdToken.isEmpty()) {
+            final String uid = getParamOrFragment(uri, "firebaseUid");
+            final String email = getParamOrFragment(uri, "email");
+            final String displayName = getParamOrFragment(uri, "displayName");
+            final String photoUrl = getParamOrFragment(uri, "photoUrl");
+            final String fbRefresh = getParamOrFragment(uri, "firebaseRefreshToken");
+            final String googleAccess = getParamOrFragment(uri, "googleAccessToken");
+
+            if (uid.isEmpty()) {
+                emitCloudEvent("error", null, null, null, "Incomplete Firebase Auth session");
+                return;
+            }
+
+            SharedPreferences.Editor ed = auth.edit()
+                .remove("pkce_state")
+                .remove("pkce_verifier")
+                .remove("google_refresh_token")
+                .putString("firebase_uid", uid)
+                .putString("email", email)
+                .putString("display_name", displayName.isEmpty() ? "Google User" : displayName)
+                .putString("photo_url", photoUrl)
+                .putString("firebase_id_token", directFirebaseIdToken)
+                .putString("firebase_refresh_token", fbRefresh);
+            if (!googleAccess.isEmpty()) {
+                ed.putString("google_access_token", googleAccess);
+                ed.putLong("google_token_expiry", System.currentTimeMillis() + 3400L * 1000L);
+            }
+            ed.apply();
+
+            try {
+                JSONObject acc = new JSONObject();
+                acc.put("firebaseUid", uid);
+                acc.put("email", email);
+                acc.put("displayName", displayName.isEmpty() ? "Google User" : displayName);
+                acc.put("photoUrl", photoUrl);
+                emitCloudEvent("signed_in", acc, null, null, null);
+
+                if (!googleAccess.isEmpty()) {
+                    networkExecutor.execute(() -> {
+                        try {
+                            String fileId = findDriveBackupFileId(googleAccess);
+                            if (!fileId.isEmpty()) {
+                                String payload = downloadDriveFile(fileId, googleAccess);
+                                emitCloudEvent("signed_in", acc, null, payload, null);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    });
+                }
+            } catch (Exception e) {
+                emitCloudEvent("error", null, null, null, "Failed opening cloud session");
+            }
+            return;
+        }
+
+        // Legacy PKCE code fallback (if enabled)
+        final String code = getParamOrFragment(uri, "code");
+        if (code.isEmpty()) {
             emitCloudEvent("error", null, null, null, "Missing OAuth authorization code");
             return;
         }
 
-        SharedPreferences auth = getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE);
-        final String savedState = auth.getString("pkce_state", "");
         final String verifier = auth.getString("pkce_verifier", "");
         final String clientId = auth.getString("oauth_client_id", "");
         final String fbApiKey = auth.getString("firebase_api_key", "");
         final String fbAuthDomain = auth.getString("firebase_auth_domain", "");
 
-        if (!state.equals(savedState) || verifier.isEmpty() || clientId.isEmpty() || fbApiKey.isEmpty()) {
+        if (verifier.isEmpty() || clientId.isEmpty() || fbApiKey.isEmpty()) {
             emitCloudEvent("error", null, null, null, "OAuth verification mismatch");
             return;
         }
@@ -945,33 +1030,25 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void startFirebaseGoogleSignIn(String clientId, String firebaseApiKey, String firebaseAuthDomain) {
-            if (clientId == null || clientId.trim().isEmpty() || firebaseApiKey == null || firebaseApiKey.trim().isEmpty()) {
-                emitCloudEvent("error", null, null, null, "Firebase & Google OAuth client ID not configured yet");
+            if (firebaseApiKey == null || firebaseApiKey.trim().isEmpty()) {
+                emitCloudEvent("error", null, null, null, "Firebase configuration missing");
                 return;
             }
             try {
-                String verifier = randomUrlSafe(32);
-                String challenge = sha256Base64Url(verifier);
                 String state = randomUrlSafe(16);
+                String domain = (firebaseAuthDomain != null && !firebaseAuthDomain.trim().isEmpty())
+                    ? firebaseAuthDomain.trim()
+                    : "expend-ef2a8.firebaseapp.com";
                 getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE).edit()
-                    .putString("pkce_verifier", verifier)
+                    .remove("pkce_verifier")
                     .putString("pkce_state", state)
-                    .putString("oauth_client_id", clientId.trim())
+                    .putString("oauth_client_id", clientId != null ? clientId.trim() : "")
                     .putString("firebase_api_key", firebaseApiKey.trim())
-                    .putString("firebase_auth_domain", firebaseAuthDomain != null ? firebaseAuthDomain.trim() : "")
+                    .putString("firebase_auth_domain", domain)
                     .apply();
 
-                String scope = URLEncoder.encode("openid email profile https://www.googleapis.com/auth/drive.appdata", "UTF-8");
-                String authUrl = "https://accounts.google.com/o/oauth2/v2/auth"
-                    + "?client_id=" + URLEncoder.encode(clientId.trim(), "UTF-8")
-                    + "&redirect_uri=" + URLEncoder.encode(OAUTH_REDIRECT_URI, "UTF-8")
-                    + "&response_type=code"
-                    + "&scope=" + scope
-                    + "&code_challenge=" + URLEncoder.encode(challenge, "UTF-8")
-                    + "&code_challenge_method=S256"
-                    + "&state=" + URLEncoder.encode(state, "UTF-8")
-                    + "&access_type=offline"
-                    + "&prompt=" + URLEncoder.encode("select_account consent", "UTF-8");
+                String authUrl = "https://" + domain + "/mobile-auth.html?state="
+                    + URLEncoder.encode(state, "UTF-8");
 
                 runOnUiThread(() -> {
                     try {
@@ -981,7 +1058,7 @@ public class MainActivity extends Activity {
                     }
                 });
             } catch (Exception e) {
-                emitCloudEvent("error", null, null, null, "Unable to initiate Google OAuth");
+                emitCloudEvent("error", null, null, null, "Unable to initiate Google sign-in");
             }
         }
 

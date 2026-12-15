@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.expend.app",
+      "sha256_cert_fingerprints": [
+        "A4:FD:C9:5A:42:8B:6D:E8:EC:35:CE:40:79:2B:8F:7E:84:F3:23:96:CF:ED:3D:E1:97:B7:55:23:13:50:B7:23"
+      ]
+    }
+  }
+]

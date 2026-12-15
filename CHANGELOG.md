@@ -2,6 +2,14 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.2] — 2026-12-15
+
+### Reliable Android Google Sign-In via Firebase Hosting OAuth Bridge
+- Fixed `Error 400: invalid_request ("Custom URI scheme is not enabled for your Android client")` without requiring legacy manual console flags by routing Android OAuth cleanly through **expend**'s Firebase Hosting auth handler (`https://expend-ef2a8.firebaseapp.com/mobile-auth.html` -> `/__/auth/handler`).
+- Added `hosting/.well-known/assetlinks.json`, `hosting/mobile-auth.html`, and dual fragment/query token handoff inside `MainActivity.java`.
+- Redesigned `README.md` with curated real mobile screenshots across Dark Obsidian Sage, Light Ceramic Rose, Interactive Onboarding, Quick Log, Circle Simplification, Ledger Analytics, Preferences Cloud Sync, and generated PNG math receipts (`docs/screenshots/`).
+- Bumped Android release to `v1.1.2` (`versionCode = 4`).
+
 ## [v1.1.1] — 2026-12-15
 
 ### Live Firebase Project (`Expend`) & Google Drive `appDataFolder` Sync Connected

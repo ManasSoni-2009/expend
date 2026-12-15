@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>expend — Sign in with Google</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #0b0b0d;
+        color: #f5f5f8;
+        font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+        background: #141418;
+        border-radius: 28px;
+        padding: 28px 24px;
+        text-align: center;
+      }
+      .mark {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 16px;
+        border-radius: 16px;
+        background: #0b0f0c;
+        display: grid;
+        place-items: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: rgba(245, 245, 248, 0.66);
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 48px;
+        padding: 0 20px;
+        border: 0;
+        border-radius: 999px;
+        background: #b8f296;
+        color: #0b0b0d;
+        font-weight: 700;
+        font-size: 15px;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .btn.secondary {
+        margin-top: 10px;
+        background: #1d1d23;
+        color: #f5f5f8;
+        font-weight: 600;
+      }
+      .err {
+        color: #f27d72;
+        font-size: 13px;
+        margin-bottom: 16px;
+        word-break: break-word;
+      }
+      .hidden {
+        display: none;
+      }
+    </style>
+    <script defer src="/__/firebase/10.14.1/firebase-app-compat.js"></script>
+    <script defer src="/__/firebase/10.14.1/firebase-auth-compat.js"></script>
+    <script defer src="/__/firebase/init.js"></script>
+  </head>
+  <body>
+    <main class="card">
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 512 512" width="36" height="36">
+          <circle cx="256" cy="256" r="212" fill="#142118" />
+          <path d="M 142 222 C 152 154 200 120 258 120 C 326 120 370 166 370 232 C 370 248 358 258 342 258 L 226 258" fill="none" stroke="#B8F296" stroke-width="60" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M 144 294 C 156 354 202 392 264 392 C 306 392 338 376 358 352" fill="none" stroke="#6CE4AF" stroke-width="60" stroke-linecap="round" />
+        </svg>
+      </div>
+      <h1 id="title">Connecting to Google…</h1>
+      <p id="subtitle">Hold on while expend completes secure Firebase &amp; Google Drive authorization.</p>
+      <div id="errBox" class="err hidden"></div>
+      <a id="returnBtn" class="btn hidden" href="#">Open expend</a>
+      <button id="retryBtn" class="btn secondary hidden" type="button">Try again</button>
+    </main>
+
+    <script>
+      const STATE_KEY = 'expend_mobile_oauth_state';
+      const ACTION_KEY = 'expend_mobile_oauth_pending';
+
+      function showReturn(title, subtitle, deepLink, errorText) {
+        document.getElementById('title').textContent = title;
+        document.getElementById('subtitle').textContent = subtitle;
+        const errEl = document.getElementById('errBox');
+        if (errorText) {
+          errEl.textContent = errorText;
+          errEl.classList.remove('hidden');
+        } else {
+          errEl.classList.add('hidden');
+        }
+        const btn = document.getElementById('returnBtn');
+        btn.href = deepLink;
+        btn.classList.remove('hidden');
+      }
+
+      window.addEventListener('DOMContentLoaded', async () => {
+        const url = new URL(window.location.href);
+        const queryState = url.searchParams.get('state');
+        if (queryState) {
+          sessionStorage.setItem(STATE_KEY, queryState);
+          history.replaceState(null, '', '/mobile-auth.html');
+        }
+
+        const retryBtn = document.getElementById('retryBtn');
+        retryBtn.addEventListener('click', () => {
+          sessionStorage.removeItem(ACTION_KEY);
+          window.location.reload();
+        });
+
+        try {
+          const auth = firebase.auth();
+          const savedState = sessionStorage.getItem(STATE_KEY) || '';
+          const redirectResult = await auth.getRedirectResult();
+
+          if (redirectResult && redirectResult.user) {
+            sessionStorage.removeItem(ACTION_KEY);
+            sessionStorage.removeItem(STATE_KEY);
+
+            const user = redirectResult.user;
+            const firebaseIdToken = await user.getIdToken();
+            const googleAccessToken =
+              (redirectResult.credential && redirectResult.credential.accessToken) || '';
+
+            const hashParams = new URLSearchParams({
+              state: savedState,
+              firebaseUid: user.uid || '',
+              email: user.email || '',
+              displayName: user.displayName || 'Google User',
+              photoUrl: user.photoURL || '',
+              firebaseIdToken,
+              firebaseRefreshToken: user.refreshToken || '',
+              googleAccessToken,
+            });
+
+            const deepLink = 'com.expend.app:/oauth2redirect#' + hashParams.toString();
+            showReturn(
+              'Signed in to expend',
+              'Tap below if expend does not reopen automatically.',
+              deepLink,
+              null,
+            );
+            setTimeout(() => {
+              window.location.replace(deepLink);
+            }, 120);
+            return;
+          }
+
+          const wasPending = sessionStorage.getItem(ACTION_KEY) === '1';
+          if (wasPending) {
+            // Returned without redirectResult (e.g. cancelled or storage cleared)
+            sessionStorage.removeItem(ACTION_KEY);
+            const errHash = new URLSearchParams({
+              state: savedState,
+              error: 'sign_in_cancelled',
+            });
+            showReturn(
+              'Sign-in not completed',
+              'No Google Drive backup credentials were returned. You can try again or return to expend.',
+              'com.expend.app:/oauth2redirect#' + errHash.toString(),
+              null,
+            );
+            retryBtn.classList.remove('hidden');
+            return;
+          }
+
+          sessionStorage.setItem(ACTION_KEY, '1');
+          const provider = new firebase.auth.GoogleAuthProvider();
+          provider.addScope('https://www.googleapis.com/auth/drive.appdata');
+          provider.setCustomParameters({ prompt: 'select_account' });
+          await auth.signInWithRedirect(provider);
+        } catch (err) {
+          sessionStorage.removeItem(ACTION_KEY);
+          const savedState = sessionStorage.getItem(STATE_KEY) || '';
+          const msg = (err && (err.message || err.code)) || 'Authentication failed';
+          const errHash = new URLSearchParams({
+            state: savedState,
+            error: msg,
+          });
+          showReturn(
+            'Could not complete sign-in',
+            'Return to expend or retry below.',
+            'com.expend.app:/oauth2redirect#' + errHash.toString(),
+            msg,
+          );
+          retryBtn.classList.remove('hidden');
+        }
+      });
+    </script>
+  </body>
+</html>
