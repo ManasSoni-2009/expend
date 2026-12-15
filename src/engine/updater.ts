@@ -121,6 +121,34 @@ export function normalizeCachedReleaseForInstalled(
   };
 }
 
+export function resolveNativeUpdatePayload(
+  payload: NativeUpdateEventPayload,
+  installedVersion: string,
+): {
+  normalizedRelease: ReleaseInfo | null;
+  resolvedPhase: UpdatePhase;
+  hasUpdate: boolean;
+} {
+  const normalizedRelease = payload.release
+    ? normalizeCachedReleaseForInstalled(payload.release, installedVersion)
+    : null;
+  const hasUpdate = isReleaseNewerThan(normalizedRelease, installedVersion);
+
+  let resolvedPhase: UpdatePhase = payload.phase;
+  if (
+    normalizedRelease &&
+    (payload.phase === 'available' || payload.phase === 'up_to_date')
+  ) {
+    resolvedPhase = hasUpdate ? 'available' : 'up_to_date';
+  }
+
+  return {
+    normalizedRelease,
+    resolvedPhase,
+    hasUpdate,
+  };
+}
+
 export function formatReleaseBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '';
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;

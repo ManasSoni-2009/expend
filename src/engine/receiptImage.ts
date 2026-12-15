@@ -391,6 +391,17 @@ export function renderCircleReceiptPngBase64(
   }
 }
 
+function dataUrlToPngFile(pngBase64: string, filename: string): File {
+  const commaIdx = pngBase64.indexOf(',');
+  const rawBase64 = commaIdx >= 0 ? pngBase64.slice(commaIdx + 1) : pngBase64;
+  const binary = atob(rawBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new File([bytes], filename, { type: 'image/png' });
+}
+
 export async function shareReceiptWithImage(opts: {
   title: string;
   text: string;
@@ -399,32 +410,37 @@ export async function shareReceiptWithImage(opts: {
 }): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const { title, text, pngBase64, filename } = opts;
 
-  const nativeImageShare = window.ExpendNativeBridge?.shareImageWithText;
-  if (nativeImageShare) {
-    if (!pngBase64) {
-      throw new Error('Could not generate receipt PNG');
+  if (typeof window !== 'undefined') {
+    if (window.ExpendNativeBridge?.shareImageWithText) {
+      if (!pngBase64) {
+        throw new Error('Could not generate receipt PNG');
+      }
+      window.ExpendNativeBridge.shareImageWithText(title, text, pngBase64);
+      return 'shared';
     }
-    nativeImageShare(title, text, pngBase64);
-    return 'shared';
+    if (window.TabNativeBridge?.shareImageWithText) {
+      if (!pngBase64) {
+        throw new Error('Could not generate receipt PNG');
+      }
+      window.TabNativeBridge.shareImageWithText(title, text, pngBase64);
+      return 'shared';
+    }
   }
 
   if (pngBase64 && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-    const resp = await fetch(pngBase64);
-    const blob = await resp.blob();
-    const file = new File([blob], filename, { type: 'image/png' });
+    const file = dataUrlToPngFile(pngBase64, filename);
     const canShareFiles =
       typeof navigator.canShare === 'function' &&
       navigator.canShare({ files: [file] });
-    try {
-      if (canShareFiles) {
+    if (canShareFiles) {
+      try {
         await navigator.share({ title, text, files: [file] });
         return 'shared';
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return 'cancelled';
+        }
       }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return 'cancelled';
-      }
-      throw err;
     }
   }
 

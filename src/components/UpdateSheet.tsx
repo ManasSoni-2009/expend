@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUpRight,
   Bell,
+  Check,
   CheckCircle2,
   Download,
   RefreshCw,
@@ -36,6 +37,7 @@ interface UpdateSheetProps {
   error: string | null;
   release: ReleaseInfo | null;
   lastCheckedAt: string | null;
+  justVerifiedUpToDate?: boolean;
   autoCheckEnabled: boolean;
   notificationsEnabled: boolean;
   onToggleAutoCheck: (next: boolean) => void;
@@ -77,6 +79,7 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
   error,
   release,
   lastCheckedAt,
+  justVerifiedUpToDate = false,
   autoCheckEnabled,
   notificationsEnabled,
   onToggleAutoCheck,
@@ -407,15 +410,31 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                       transition={SPRING_SNAPPY}
                       disabled={isBusy}
                       onClick={onCheckNow}
-                      className="w-full min-h-[52px] rounded-full font-display font-bold text-[15px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                      className="w-full min-h-[52px] rounded-full font-display font-bold text-[15px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
                       style={{
-                        backgroundColor: 'var(--md-primary)',
-                        color: 'var(--md-on-primary)',
+                        backgroundColor: justVerifiedUpToDate
+                          ? 'var(--md-surface-container-high)'
+                          : 'var(--md-primary)',
+                        color: justVerifiedUpToDate
+                          ? 'var(--md-collect-fg)'
+                          : 'var(--md-on-primary)',
                       }}
                     >
-                      <RefreshCw className={`w-4 h-4 ${phase === 'checking' ? 'animate-spin' : ''}`} strokeWidth={2.4} />
+                      {phase === 'checking' ? (
+                        <RefreshCw className="w-4 h-4 animate-spin" strokeWidth={2.4} />
+                      ) : justVerifiedUpToDate ? (
+                        <Check className="w-4 h-4" strokeWidth={2.6} />
+                      ) : (
+                        <RefreshCw className="w-4 h-4" strokeWidth={2.4} />
+                      )}
                       <span>
-                        {phase === 'checking' ? 'Checking GitHub...' : 'Check for updates'}
+                        {phase === 'checking'
+                          ? 'Checking GitHub...'
+                          : justVerifiedUpToDate
+                            ? `Up to date · v${appDetails.versionName}`
+                            : phase === 'error'
+                              ? 'Couldn’t reach GitHub · Retry'
+                              : 'Check for updates'}
                       </span>
                     </motion.button>
                   )}

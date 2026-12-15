@@ -320,9 +320,64 @@ export function App() {
         pendingCount={friendLedgersData.pendingList.length}
       />
 
-      {/* Floating Frosted Undo / Info Toasts */}
+      {/* Isolated Startup / Available Update Popup Above Dock */}
       <div
-        className="fixed inset-x-0 z-[45] flex flex-col items-center gap-2 pointer-events-none px-4"
+        className="fixed inset-x-0 z-[45] flex justify-center pointer-events-none px-4"
+        style={{ bottom: 'calc(6.25rem + var(--safe-bottom))' }}
+      >
+        <AnimatePresence>
+          {updater.showBanner && !onboardingOpen && !anySheetOpen && updater.release && (
+            <motion.div
+              key={`update_${updater.release.tagName}`}
+              initial={{ opacity: 0, y: 18, scale: 0.94 }}
+              animate={{
+                opacity: 1,
+                y: undoToast || infoToast ? -56 : 0,
+                scale: 1,
+              }}
+              exit={{ opacity: 0, y: 14, scale: 0.94 }}
+              transition={SPRING_EXPRESSIVE}
+              className="glass-popover pointer-events-auto w-full max-w-[388px] rounded-full pl-4 pr-2 py-1.5 flex items-center justify-between gap-2"
+              style={{
+                backdropFilter: 'blur(24px) saturate(150%)',
+                WebkitBackdropFilter: 'blur(24px) saturate(150%)',
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Download className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
+                <span className="text-xs font-medium text-[var(--md-on-surface)] truncate">
+                  expend {updater.release.tagName} available
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleOpenUpdates}
+                  className="min-h-[36px] px-3 rounded-full text-xs font-bold cursor-pointer"
+                  style={{
+                    background: 'var(--md-primary-container)',
+                    color: 'var(--md-on-primary-container)',
+                  }}
+                >
+                  Update
+                </button>
+                <button
+                  type="button"
+                  onClick={updater.dismissBanner}
+                  aria-label="Dismiss update notification"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Floating Frosted Undo / Info Toasts (Rendered above z-50 sheets) */}
+      <div
+        className="fixed inset-x-0 z-[70] flex flex-col items-center gap-2 pointer-events-none px-4"
         style={{ bottom: 'calc(6.25rem + var(--safe-bottom))' }}
       >
         <AnimatePresence>
@@ -384,49 +439,6 @@ export function App() {
               }}
             >
               {infoToast.message}
-            </motion.div>
-          )}
-
-          {updater.showBanner && !undoToast && !infoToast && !anySheetOpen && updater.release && (
-            <motion.div
-              key={`update_${updater.release.tagName}`}
-              initial={{ opacity: 0, y: 16, scale: 0.94 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.94 }}
-              transition={SPRING_EXPRESSIVE}
-              className="glass-popover pointer-events-auto w-full max-w-[388px] rounded-full pl-4 pr-2 py-1.5 flex items-center justify-between gap-2"
-              style={{
-                backdropFilter: 'blur(24px) saturate(150%)',
-                WebkitBackdropFilter: 'blur(24px) saturate(150%)',
-              }}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Download className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
-                <span className="text-xs font-medium text-[var(--md-on-surface)] truncate">
-                  expend {updater.release.tagName} available
-                </span>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleOpenUpdates}
-                  className="min-h-[36px] px-3 rounded-full text-xs font-bold cursor-pointer"
-                  style={{
-                    background: 'var(--md-primary-container)',
-                    color: 'var(--md-on-primary-container)',
-                  }}
-                >
-                  Update
-                </button>
-                <button
-                  type="button"
-                  onClick={updater.dismissBanner}
-                  aria-label="Dismiss update notification"
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -524,6 +536,7 @@ export function App() {
         error={updater.error}
         release={updater.release}
         lastCheckedAt={updater.lastCheckedAt}
+        justVerifiedUpToDate={updater.justVerifiedUpToDate}
         autoCheckEnabled={state.settings.autoCheckUpdates !== false}
         notificationsEnabled={state.settings.releaseNotifications !== false}
         onToggleAutoCheck={(next) => updateSettings({ autoCheckUpdates: next })}

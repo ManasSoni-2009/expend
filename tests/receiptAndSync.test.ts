@@ -14,6 +14,7 @@ import {
   hasUserLedgerEntries,
   parseCloudBackupEnvelope,
 } from '../src/engine/firebaseGoogleSync';
+import { shareReceiptWithImage } from '../src/engine/receiptImage';
 import { createDemoState } from './fixtures/sampleState';
 
 describe('Production Clean Slate, Breakdown Notes & Cloud Sync Envelope', () => {
@@ -60,5 +61,39 @@ describe('Production Clean Slate, Breakdown Notes & Cloud Sync Envelope', () => 
     expect(FIREBASE_CONFIG.projectId).toBe('expend-ef2a8');
     expect(FIREBASE_CONFIG.authDomain).toBe('expend-ef2a8.firebaseapp.com');
     expect(isFirebaseSyncConfigured(FIREBASE_CONFIG)).toBe(true);
+  });
+
+  it('invokes native shareImageWithText with bound ExpendNativeBridge receiver (no Illegal invocation)', async () => {
+    const g = globalThis as unknown as { window?: { ExpendNativeBridge?: unknown } };
+    const prevWindow = g.window;
+    const called: Array<{ title: string; text: string; png: string }> = [];
+
+    const strictBridge = {
+      shareImageWithText(this: unknown, title: string, text: string, pngBase64: string) {
+        if (this !== strictBridge) {
+          throw new TypeError('Illegal invocation');
+        }
+        called.push({ title, text, png: pngBase64 });
+      },
+    };
+
+    g.window = { ExpendNativeBridge: strictBridge };
+    try {
+      const outcome = await shareReceiptWithImage({
+        title: 'expend · Rahul',
+        text: 'Summary',
+        pngBase64: 'data:image/png;base64,iVBORw0KGgo=',
+        filename: 'expend-rahul-breakdown.png',
+      });
+      expect(outcome).toBe('shared');
+      expect(called).toHaveLength(1);
+      expect(called[0]?.title).toBe('expend · Rahul');
+    } finally {
+      if (prevWindow === undefined) {
+        delete g.window;
+      } else {
+        g.window = prevWindow;
+      }
+    }
   });
 });

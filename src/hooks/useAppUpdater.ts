@@ -5,6 +5,7 @@ import {
   getInstalledAppDetails,
   isReleaseNewerThan,
   normalizeCachedReleaseForInstalled,
+  resolveNativeUpdatePayload,
   type NativeUpdateEventPayload,
   type ReleaseInfo,
   type UpdatePhase,
@@ -16,7 +17,9 @@ const KEY_CACHED_RELEASE = 'expend_cached_release';
 const KEY_DISMISSED_TAG = 'expend_dismissed_release_tag';
 const KEY_LAST_INSTALLED_VERSION = 'expend_last_installed_version';
 const KEY_LAST_INSTALLED_CODE = 'expend_last_installed_code';
-const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const COLD_START_MIN_GAP_MS = 60 * 1000;
+const RESUME_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+const VERIFY_BADGE_RESET_MS = 4000;
 
 declare global {
   interface Window {
@@ -42,6 +45,7 @@ export function useAppUpdater({
   const [phase, setPhase] = useState<UpdatePhase>('idle');
   const [progress, setProgress] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+  const [justVerifiedUpToDate, setJustVerifiedUpToDate] = useState<boolean>(false);
 
   const [release, setRelease] = useState<ReleaseInfo | null>(() => {
     try {
@@ -91,49 +95,67 @@ export function useAppUpdater({
   });
 
   const manualCheckRef = useRef(false);
+  const didStartupCheckRef = useRef(false);
+  const verifyTimerRef = useRef<number | null>(null);
+
+  const markJustVerified = useCallback(() => {
+    setJustVerifiedUpToDate(true);
+    if (verifyTimerRef.current !== null) {
+      window.clearTimeout(verifyTimerRef.current);
+    }
+    verifyTimerRef.current = window.setTimeout(() => {
+      setJustVerifiedUpToDate(false);
+      verifyTimerRef.current = null;
+    }, VERIFY_BADGE_RESET_MS);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (verifyTimerRef.current !== null) {
+        window.clearTimeout(verifyTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sync native bridge events (`checkForUpdates`, `downloadAndInstallUpdate`, notification tap)
   useEffect(() => {
     window.__expendOnUpdateEvent = (payload: NativeUpdateEventPayload) => {
       if (!payload) return;
-      setPhase(payload.phase);
+      const latestDetails = getInstalledAppDetails();
+      setAppDetails(latestDetails);
+
+      const { normalizedRelease, resolvedPhase } = resolveNativeUpdatePayload(
+        payload,
+        latestDetails.versionName,
+      );
+      const isManual = manualCheckRef.current;
+
       if (typeof payload.progress === 'number') {
         setProgress(payload.progress);
       }
-      if (payload.error) {
-        setError(payload.error);
-        if (manualCheckRef.current) {
-          onShowInfo(payload.error);
-          manualCheckRef.current = false;
-        }
-      } else if (payload.phase !== 'checking') {
-        setError(null);
-      }
 
-      if (payload.release) {
-        const latestDetails = getInstalledAppDetails();
-        setAppDetails(latestDetails);
-        const normalized = normalizeCachedReleaseForInstalled(
-          payload.release,
-          latestDetails.versionName,
-        );
-        setRelease(normalized);
-        if (normalized && !normalized.isUpdateAvailable && payload.phase === 'available') {
-          setPhase('up_to_date');
-        }
+      if (normalizedRelease) {
+        setRelease(normalizedRelease);
         const now = new Date().toISOString();
         setLastCheckedAt(now);
         try {
-          if (normalized) {
-            window.localStorage.setItem(KEY_CACHED_RELEASE, JSON.stringify(normalized));
-          }
+          window.localStorage.setItem(KEY_CACHED_RELEASE, JSON.stringify(normalizedRelease));
           window.localStorage.setItem(KEY_LAST_CHECKED, now);
         } catch {
           // Ignore quota issues
         }
-      } else if (payload.phase === 'installed') {
-        const latestDetails = getInstalledAppDetails();
-        setAppDetails(latestDetails);
+      }
+
+      if (resolvedPhase === 'checking') {
+        setError(null);
+        setPhase('checking');
+        return;
+      }
+
+      if (resolvedPhase === 'installed') {
+        setPhase('installed');
+        setError(null);
+        setJustVerifiedUpToDate(false);
         setRelease((prev) =>
           normalizeCachedReleaseForInstalled(prev, latestDetails.versionName),
         );
@@ -146,27 +168,80 @@ export function useAppUpdater({
         } catch {
           // Ignore storage issues
         }
-      } else if (payload.phase === 'up_to_date') {
-        const latestDetails = getInstalledAppDetails();
-        setAppDetails(latestDetails);
-        setRelease((prev) =>
-          normalizeCachedReleaseForInstalled(prev, latestDetails.versionName),
-        );
-        const now = new Date().toISOString();
-        setLastCheckedAt(now);
-        try {
-          window.localStorage.setItem(KEY_LAST_CHECKED, now);
-        } catch {
-          // Ignore quota issues
-        }
-        if (manualCheckRef.current) {
-          onShowInfo('You are up to date');
-          manualCheckRef.current = false;
-        }
+        manualCheckRef.current = false;
+        return;
       }
 
-      if (payload.phase === 'available' && manualCheckRef.current) {
+      if (resolvedPhase === 'error') {
+        const msg = payload.error || 'Unable to reach GitHub';
         manualCheckRef.current = false;
+        if (isManual) {
+          setPhase('error');
+          setError(msg);
+          setJustVerifiedUpToDate(false);
+          triggerHaptic('reject');
+          onShowInfo(msg);
+        } else {
+          setPhase((prev) => (prev === 'checking' ? 'idle' : prev));
+        }
+        return;
+      }
+
+      if (resolvedPhase === 'up_to_date') {
+        setPhase('up_to_date');
+        setError(null);
+        if (!normalizedRelease) {
+          setRelease((prev) =>
+            normalizeCachedReleaseForInstalled(prev, latestDetails.versionName),
+          );
+          const now = new Date().toISOString();
+          setLastCheckedAt(now);
+          try {
+            window.localStorage.setItem(KEY_LAST_CHECKED, now);
+          } catch {
+            // Ignore quota issues
+          }
+        }
+        if (isManual) {
+          manualCheckRef.current = false;
+          markJustVerified();
+          triggerHaptic('confirm');
+          onShowInfo(`expend v${latestDetails.versionName} is up to date`);
+        }
+        return;
+      }
+
+      if (resolvedPhase === 'available') {
+        setPhase('available');
+        setError(null);
+        setJustVerifiedUpToDate(false);
+        if (isManual) {
+          manualCheckRef.current = false;
+          setDismissedTag(null);
+          try {
+            window.localStorage.removeItem(KEY_DISMISSED_TAG);
+          } catch {
+            // Ignore storage issues
+          }
+          triggerHaptic('confirm');
+          onShowInfo(
+            normalizedRelease?.tagName
+              ? `Update ${normalizedRelease.tagName} available`
+              : 'New update available',
+          );
+        }
+        return;
+      }
+
+      setPhase(resolvedPhase);
+      if (payload.error) {
+        setError(payload.error);
+        if (isManual) {
+          onShowInfo(payload.error);
+          manualCheckRef.current = false;
+        }
+      } else {
+        setError(null);
       }
     };
 
@@ -178,7 +253,7 @@ export function useAppUpdater({
       delete window.__expendOnUpdateEvent;
       delete window.__expendOpenUpdates;
     };
-  }, [onOpenUpdatesSheet, onShowInfo]);
+  }, [markJustVerified, onOpenUpdatesSheet, onShowInfo]);
 
   const checkForUpdates = useCallback(
     async (manual = true) => {
@@ -190,18 +265,22 @@ export function useAppUpdater({
         if (manual) {
           setPhase('error');
           setError('GitHub release feed not linked yet');
+          triggerHaptic('reject');
           onShowInfo('GitHub release feed not linked yet');
         }
         return;
       }
 
+      if (manual) {
+        triggerHaptic('click');
+        setJustVerifiedUpToDate(false);
+      }
       manualCheckRef.current = manual;
       setError(null);
       setPhase('checking');
 
-      const nativeBridge = window.ExpendNativeBridge;
-      if (nativeBridge?.checkForUpdates) {
-        nativeBridge.checkForUpdates(repoSlug, notificationsEnabled);
+      if (window.ExpendNativeBridge?.checkForUpdates) {
+        window.ExpendNativeBridge.checkForUpdates(repoSlug, notificationsEnabled);
         return;
       }
 
@@ -218,26 +297,45 @@ export function useAppUpdater({
         if (!info) {
           setRelease(null);
           setPhase('up_to_date');
-          if (manual) onShowInfo('You are up to date');
+          if (manual) {
+            markJustVerified();
+            triggerHaptic('confirm');
+            onShowInfo(`expend v${latestDetails.versionName} is up to date`);
+          }
+          manualCheckRef.current = false;
           return;
         }
 
-        setRelease(info);
+        const normalized = normalizeCachedReleaseForInstalled(info, latestDetails.versionName);
+        setRelease(normalized);
         try {
-          window.localStorage.setItem(KEY_CACHED_RELEASE, JSON.stringify(info));
+          if (normalized) {
+            window.localStorage.setItem(KEY_CACHED_RELEASE, JSON.stringify(normalized));
+          }
         } catch {
           // Ignore storage errors
         }
 
-        if (info.isUpdateAvailable) {
+        if (normalized?.isUpdateAvailable) {
           setPhase('available');
+          setJustVerifiedUpToDate(false);
+          if (manual) {
+            setDismissedTag(null);
+            try {
+              window.localStorage.removeItem(KEY_DISMISSED_TAG);
+            } catch {
+              // Ignore storage issues
+            }
+            triggerHaptic('confirm');
+            onShowInfo(`Update ${normalized.tagName} available`);
+          }
           if (
             notificationsEnabled &&
             typeof Notification !== 'undefined' &&
             Notification.permission === 'granted'
           ) {
             try {
-              new Notification(`expend ${info.tagName} available`, {
+              new Notification(`expend ${normalized.tagName} available`, {
                 body: 'A new release is ready on GitHub.',
                 icon: './icons/icon-192.png',
               });
@@ -247,19 +345,30 @@ export function useAppUpdater({
           }
         } else {
           setPhase('up_to_date');
-          if (manual) onShowInfo('You are up to date');
+          if (manual) {
+            markJustVerified();
+            triggerHaptic('confirm');
+            onShowInfo(`expend v${latestDetails.versionName} is up to date`);
+          }
         }
+        manualCheckRef.current = false;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to check GitHub releases';
-        setPhase('error');
-        setError(msg);
-        if (manual) onShowInfo(msg);
+        manualCheckRef.current = false;
+        if (manual) {
+          setPhase('error');
+          setError(msg);
+          triggerHaptic('reject');
+          onShowInfo(msg);
+        } else {
+          setPhase('idle');
+        }
       }
     },
-    [notificationsEnabled, onShowInfo],
+    [markJustVerified, notificationsEnabled, onShowInfo],
   );
 
-  // Re-validate installed version whenever the app foregrounds (e.g. immediately after APK upgrade)
+  // Re-validate installed version whenever the app foregrounds & refresh after idle gap
   useEffect(() => {
     const syncInstalledState = () => {
       const latest = getInstalledAppDetails();
@@ -268,10 +377,10 @@ export function useAppUpdater({
       try {
         const prevVer = window.localStorage.getItem(KEY_LAST_INSTALLED_VERSION);
         const prevCode = window.localStorage.getItem(KEY_LAST_INSTALLED_CODE);
-        if (
+        const upgraded =
           (prevVer && prevVer !== latest.versionName) ||
-          (prevCode && prevCode !== String(latest.versionCode))
-        ) {
+          (prevCode && prevCode !== String(latest.versionCode));
+        if (upgraded) {
           window.localStorage.removeItem(KEY_CACHED_RELEASE);
           window.localStorage.removeItem(KEY_LAST_CHECKED);
           window.localStorage.removeItem(KEY_DISMISSED_TAG);
@@ -280,6 +389,15 @@ export function useAppUpdater({
         }
         window.localStorage.setItem(KEY_LAST_INSTALLED_VERSION, latest.versionName);
         window.localStorage.setItem(KEY_LAST_INSTALLED_CODE, String(latest.versionCode));
+
+        if (!upgraded && autoCheckEnabled) {
+          const checkedStr = window.localStorage.getItem(KEY_LAST_CHECKED);
+          const lastMs = checkedStr ? Date.parse(checkedStr) : 0;
+          const elapsed = Number.isFinite(lastMs) ? Date.now() - lastMs : RESUME_CHECK_INTERVAL_MS;
+          if (elapsed >= RESUME_CHECK_INTERVAL_MS) {
+            void checkForUpdates(false);
+          }
+        }
       } catch {
         // Ignore storage errors
       }
@@ -294,24 +412,38 @@ export function useAppUpdater({
       window.removeEventListener('focus', syncInstalledState);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [autoCheckEnabled, checkForUpdates]);
 
-  // Subtle delayed background check on app launch (respects 6h interval & user opt-out)
+  // Dedicated cold-start update check (~650ms after boot, never blocked by 6h cooldown)
   useEffect(() => {
-    if (!autoCheckEnabled) return;
+    if (!autoCheckEnabled || didStartupCheckRef.current) return;
     const repoSlug = resolveReleaseRepo();
     if (!repoSlug || !repoSlug.includes('/')) return;
+    didStartupCheckRef.current = true;
 
-    const lastMs = lastCheckedAt ? Date.parse(lastCheckedAt) : 0;
-    const elapsed = Number.isFinite(lastMs) ? Date.now() - lastMs : AUTO_CHECK_INTERVAL_MS;
-    if (elapsed < AUTO_CHECK_INTERVAL_MS) return;
+    let skipColdBurst = false;
+    try {
+      const lastStr = window.localStorage.getItem(KEY_LAST_CHECKED);
+      const cachedRaw = window.localStorage.getItem(KEY_CACHED_RELEASE);
+      const lastMs = lastStr ? Date.parse(lastStr) : 0;
+      if (
+        cachedRaw &&
+        Number.isFinite(lastMs) &&
+        Date.now() - lastMs < COLD_START_MIN_GAP_MS
+      ) {
+        skipColdBurst = true;
+      }
+    } catch {
+      // Proceed cleanly
+    }
+    if (skipColdBurst) return;
 
     const timer = window.setTimeout(() => {
       void checkForUpdates(false);
-    }, 2400);
+    }, 650);
 
     return () => window.clearTimeout(timer);
-  }, [autoCheckEnabled, lastCheckedAt, checkForUpdates]);
+  }, [autoCheckEnabled, checkForUpdates]);
 
   const installUpdate = useCallback(() => {
     if (!release) return;
@@ -376,6 +508,7 @@ export function useAppUpdater({
     phase,
     progress,
     error,
+    justVerifiedUpToDate,
     release,
     lastCheckedAt,
     hasUpdate,

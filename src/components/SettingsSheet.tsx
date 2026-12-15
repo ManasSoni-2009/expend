@@ -60,10 +60,12 @@ interface SettingsSheetProps {
 const CURRENCIES: CurrencySymbol[] = ['₹', '$', '€', '£'];
 
 function triggerFileDownload(filename: string, mimeType: string, content: string): void {
-  const nativeExport =
-    window.ExpendNativeBridge?.exportFile ?? window.TabNativeBridge?.exportFile;
-  if (nativeExport) {
-    nativeExport(filename, mimeType, content);
+  if (window.ExpendNativeBridge?.exportFile) {
+    window.ExpendNativeBridge.exportFile(filename, mimeType, content);
+    return;
+  }
+  if (window.TabNativeBridge?.exportFile) {
+    window.TabNativeBridge.exportFile(filename, mimeType, content);
     return;
   }
   const blob = new Blob([content], { type: mimeType });

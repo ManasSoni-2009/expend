@@ -5,6 +5,7 @@ import {
   isReleaseNewerThan,
   normalizeCachedReleaseForInstalled,
   parseGitHubReleasePayload,
+  resolveNativeUpdatePayload,
 } from '../src/engine/updater';
 
 describe('GitHub Releases Auto-Updater Engine', () => {
@@ -83,5 +84,28 @@ describe('GitHub Releases Auto-Updater Engine', () => {
     const afterUpgradeNewer = normalizeCachedReleaseForInstalled(staleCached, '1.1.4');
     expect(afterUpgradeNewer?.isUpdateAvailable).toBe(false);
     expect(isReleaseNewerThan(afterUpgradeNewer, '1.1.4')).toBe(false);
+  });
+
+  it('resolves native up_to_date events cleanly even when payload.release is attached', () => {
+    const latestRel = parseGitHubReleasePayload(
+      { tag_name: 'v1.1.5', name: 'expend v1.1.5', assets: [] },
+      '1.1.5',
+      'example/expend',
+    );
+
+    const upToDateRes = resolveNativeUpdatePayload(
+      { phase: 'up_to_date', release: latestRel },
+      '1.1.5',
+    );
+    expect(upToDateRes.resolvedPhase).toBe('up_to_date');
+    expect(upToDateRes.hasUpdate).toBe(false);
+    expect(upToDateRes.normalizedRelease?.isUpdateAvailable).toBe(false);
+
+    const availableRes = resolveNativeUpdatePayload(
+      { phase: 'up_to_date', release: { ...latestRel, tagName: 'v1.1.6', version: '1.1.6' } },
+      '1.1.5',
+    );
+    expect(availableRes.resolvedPhase).toBe('available');
+    expect(availableRes.hasUpdate).toBe(true);
   });
 });

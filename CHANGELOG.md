@@ -2,6 +2,13 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.5] — 2026-12-15
+
+### Android WebView Share Receiver Fix & Smart Startup / Manual Updater
+- **Fixed always-failing Share (`"Unable to open share sheet for receipt"`):** Fixed detached `@JavascriptInterface` invocations in `receiptImage.ts` (`window.ExpendNativeBridge.shareImageWithText(...)`) and `SettingsSheet.tsx` (`exportFile`) that threw `TypeError: Illegal invocation` in Chromium Android WebView (`GinJavaBridge`), plus synchronous Base64 `File` encoding for Chrome PWA `navigator.share({ files })` user-activation preservation.
+- **Smart `"Check for updates"` confirmation:** Fixed native `up_to_date` event routing inside `useAppUpdater` when `payload.release` is attached, raised toast overlays from `z-[45]` to `z-[70]` above `MotionSheet` (`z-50`), and added an inline `Up to date · v1.1.5` confirmation pill and offline retry cue inside `UpdateSheet`.
+- **Reliable Startup Update Popup:** Replaced the `6-hour` cold-start suppression with per-session startup detection (~`650ms` after launch, guarded against background offline error pollution), isolated the update popup into its own `<AnimatePresence>` layer without toast/onboarding collisions, and bumped to `v1.1.5` (`versionCode = 7`).
+
 ## [v1.1.4] — 2026-12-15
 
 ### Visual Receipt Share Fix & Post-Update Cache Reset

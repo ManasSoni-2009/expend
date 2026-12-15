@@ -116,7 +116,7 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => void handleSharePlan()}
                         aria-label="Share group settle-up receipt"
-                        className="w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
+                        className="w-10 h-10 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
                       >
                         <Share2 className="w-4 h-4" />
                       </motion.button>
@@ -127,7 +127,7 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => void handleCopyPlan()}
                         aria-label="Copy group settle-up summary"
-                        className="w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
+                        className="w-10 h-10 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
                       >
                         <Copy className="w-4 h-4" />
                       </motion.button>

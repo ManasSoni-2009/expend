@@ -1220,18 +1220,17 @@ public class MainActivity extends Activity {
 
                 runOnUiThread(() -> {
                     try {
+                        String safeLabel = (title != null && !title.isEmpty()) ? title : "expend receipt";
                         Intent sendIntent = new Intent(Intent.ACTION_SEND);
                         sendIntent.setType("image/png");
                         sendIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
-                        if (title != null && !title.isEmpty()) {
-                            sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
-                        }
+                        sendIntent.putExtra(Intent.EXTRA_SUBJECT, safeLabel);
                         if (text != null && !text.isEmpty()) {
                             sendIntent.putExtra(Intent.EXTRA_TEXT, text);
                         }
-                        sendIntent.setClipData(ClipData.newUri(getContentResolver(), title, contentUri));
+                        sendIntent.setClipData(ClipData.newUri(getContentResolver(), safeLabel, contentUri));
                         sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        Intent chooser = Intent.createChooser(sendIntent, title);
+                        Intent chooser = Intent.createChooser(sendIntent, safeLabel);
                         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         startActivity(chooser);
                     } catch (Exception uiErr) {
