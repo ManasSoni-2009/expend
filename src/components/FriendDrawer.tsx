@@ -1,0 +1,680 @@
+import React, { memo, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  HandCoins,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  CurrencySymbol,
+  FriendLedger,
+  PeerFriendBalance,
+  ThemeMode,
+} from '../types/ledger';
+import { SPRING_SNAPPY } from '../design/motion';
+import { getFriendAvatarStyle, getGroupedCardRadiusClass } from '../design/tokens';
+import { formatCurrency } from '../engine/currency';
+import { buildWhatsAppSummaryNote, formatRelativeDateLabel } from '../engine/ledger';
+import { AnimatedAmount } from './AnimatedAmount';
+import { MotionSheet } from './MotionSheet';
+import { triggerHaptic } from '../design/haptics';
+
+interface FriendDrawerProps {
+  ledger: FriendLedger | null;
+  peerBalances?: PeerFriendBalance[];
+  currency: CurrencySymbol;
+  mode: ThemeMode;
+  onClose: () => void;
+  onSettle: (friendId: string, netBalance: number, partialAmount?: number, note?: string) => void;
+  onSettlePeer?: (fromId: string, toId: string, amount: number, note?: string) => void;
+  onDeleteSettlement: (settlementId: string) => void;
+  onEditExpense?: (expenseId: string) => void;
+  onShowInfo: (msg: string) => void;
+}
+
+export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
+  ledger,
+  peerBalances = [],
+  currency,
+  mode,
+  onClose,
+  onSettle,
+  onSettlePeer,
+  onDeleteSettlement,
+  onEditExpense,
+  onShowInfo,
+}) => {
+  const [partialOpen, setPartialOpen] = useState(false);
+  const [partialInput, setPartialInput] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [breakdownExpanded, setBreakdownExpanded] = useState(false);
+
+  useEffect(() => {
+    setPartialOpen(false);
+    setPartialInput('');
+    setCopied(false);
+    setBreakdownExpanded(false);
+  }, [ledger?.friend.id, ledger?.netBalance]);
+
+  const handleCopyNote = async () => {
+    if (!ledger) return;
+    const text = buildWhatsAppSummaryNote(ledger, currency);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      triggerHaptic('confirm');
+      onShowInfo('Summary copied for WhatsApp / UPI');
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      onShowInfo(text);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!ledger) return;
+    const text = buildWhatsAppSummaryNote(ledger, currency);
+    const nativeShare =
+      window.ExpendNativeBridge?.shareText ?? window.TabNativeBridge?.shareText;
+    if (nativeShare) {
+      nativeShare(`expend summary · ${ledger.friend.name}`, text);
+      return;
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `expend summary · ${ledger.friend.name}`, text });
+      } catch {
+        // User cancelled share sheet
+      }
+    }
+  };
+
+  const handlePartialSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ledger) return;
+    const amt = parseFloat(partialInput);
+    const maxAmt = Math.abs(ledger.netBalance);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    onSettle(ledger.friend.id, ledger.netBalance, Math.min(amt, maxAmt), 'Partial settlement');
+    setPartialOpen(false);
+    setPartialInput('');
+  };
+
+  return (
+    <AnimatePresence>
+      {ledger && (
+        <MotionSheet
+          onClose={onClose}
+          ariaLabelledBy="friend-drawer-title"
+          maxHeightClass="max-h-[89dvh]"
+        >
+          {(dragControls) => (
+            <>
+              {/* Draggable Centered Hero Header */}
+              <div
+                onPointerDown={(e) => dragControls.start(e)}
+                className="relative px-5 pt-3 pb-4 shrink-0 touch-none select-none cursor-grab active:cursor-grabbing"
+              >
+                <div className="w-10 h-1 rounded-full matte-handle mx-auto mb-5" aria-hidden="true" />
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  transition={SPRING_SNAPPY}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => {
+                    triggerHaptic('tick');
+                    onClose();
+                  }}
+                  aria-label="Close friend details"
+                  className="absolute top-4 right-5 w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </motion.button>
+
+              {/* Header Avatar (Circular flat tone) */}
+              <div className="flex flex-col items-center text-center">
+                <div
+                  className="w-14 h-14 rounded-full flex items-center justify-center font-display font-bold text-[22px]"
+                  style={getFriendAvatarStyle(ledger.friend.colorToken, mode)}
+                >
+                  {ledger.friend.name.charAt(0).toUpperCase()}
+                </div>
+
+                <h2
+                  id="friend-drawer-title"
+                  className="font-display font-bold text-[22px] tracking-[-0.02em] leading-tight text-[var(--md-on-surface)] mt-3 mb-0"
+                >
+                  {ledger.friend.name}
+                </h2>
+
+                <div className="mt-1.5 text-[14.5px] font-semibold">
+                  {ledger.status === 'to_pay' ? (
+                    <span style={{ color: 'var(--md-owe-fg)' }}>
+                      You owe {ledger.friend.name}{' '}
+                      <AnimatedAmount value={Math.abs(ledger.netBalance)} currency={currency} />
+                    </span>
+                  ) : ledger.status === 'to_collect' ? (
+                    <span style={{ color: 'var(--md-collect-fg)' }}>
+                      {ledger.friend.name} owes you{' '}
+                      <AnimatedAmount value={ledger.netBalance} currency={currency} />
+                    </span>
+                  ) : (
+                    <span style={{ color: 'var(--md-collect-fg)' }}>
+                      Square · No open balance
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Clean 3-Button Expressive Action Bar */}
+              <div className="mt-5 flex items-center justify-center gap-2">
+                {ledger.status !== 'settled' && (
+                  <>
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.96, borderRadius: '18px' }}
+                      transition={SPRING_SNAPPY}
+                      onClick={() => onSettle(ledger.friend.id, ledger.netBalance)}
+                      className="primary-solid-btn flex-1 min-h-[48px] px-4 rounded-full font-display font-bold text-[14px] flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" strokeWidth={2.5} />
+                      <span>Settle {formatCurrency(Math.abs(ledger.netBalance), currency)}</span>
+                    </motion.button>
+
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.96 }}
+                      transition={SPRING_SNAPPY}
+                      onClick={() => {
+                        triggerHaptic('tick');
+                        setPartialOpen((v) => !v);
+                      }}
+                      className="min-h-[48px] px-4 rounded-full font-semibold text-[13.5px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: partialOpen
+                          ? 'var(--md-primary-container)'
+                          : 'var(--md-surface-container-high)',
+                        color: partialOpen
+                          ? 'var(--md-on-primary-container)'
+                          : 'var(--md-on-surface)',
+                      }}
+                    >
+                      <HandCoins className="w-4 h-4" />
+                      <span>Partial</span>
+                    </motion.button>
+                  </>
+                )}
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  transition={SPRING_SNAPPY}
+                  onClick={() => void handleCopyNote()}
+                  className={`${
+                    ledger.status === 'settled' ? 'flex-1' : ''
+                  } min-h-[48px] px-3.5 rounded-full font-semibold text-[13.5px] flex items-center justify-center gap-1.5 matte-pill cursor-pointer`}
+                >
+                  {copied ? (
+                    <Check className="w-4 h-4" style={{ color: 'var(--md-collect-fg)' }} />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                  <span>{copied ? 'Copied' : ledger.status === 'settled' ? 'Copy summary' : ''}</span>
+                </motion.button>
+
+                {(Boolean(window.ExpendNativeBridge?.shareText ?? window.TabNativeBridge?.shareText) || typeof navigator.share === 'function') && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.94 }}
+                    transition={SPRING_SNAPPY}
+                    onClick={handleNativeShare}
+                    aria-label="Share note"
+                    className="w-12 h-12 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
+                  >
+                    <Share2 className="w-4 h-4" />
+                  </motion.button>
+                )}
+              </div>
+
+              {/* Partial Settlement Inline Input (GPU transform expansion) */}
+              <AnimatePresence>
+                {partialOpen && ledger.status !== 'settled' && (
+                  <motion.form
+                    initial={{ opacity: 0, y: -6, scaleY: 0.94 }}
+                    animate={{ opacity: 1, y: 0, scaleY: 1 }}
+                    exit={{ opacity: 0, y: -4, scaleY: 0.96 }}
+                    transition={SPRING_SNAPPY}
+                    style={{ transformOrigin: 'top center' }}
+                    onSubmit={handlePartialSubmit}
+                    className="mt-3"
+                  >
+                    <div className="focus-ring-field rounded-[20px] p-2 matte-well flex items-center gap-2">
+                      <span className="pl-2 font-display font-bold text-lg text-[var(--md-on-surface-variant)]">
+                        {currency}
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min="1"
+                        max={Math.abs(ledger.netBalance)}
+                        autoFocus
+                        value={partialInput}
+                        onChange={(e) => setPartialInput(e.target.value)}
+                        placeholder={`Up to ${Math.abs(ledger.netBalance)}`}
+                        aria-label="Partial settlement amount"
+                        className="flex-1 min-w-0 min-h-[44px] bg-transparent text-base font-display font-bold tabular-nums text-[var(--md-on-surface)] border-0 outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[44px] px-4 rounded-[14px] text-sm font-bold cursor-pointer shrink-0"
+                        style={{
+                          background: 'var(--md-primary)',
+                          color: 'var(--md-on-primary)',
+                        }}
+                      >
+                        Record
+                      </button>
+                    </div>
+                  </motion.form>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Scrollable Mutual Breakdown & Dot-Connected Itemized Timeline */}
+            <div
+              className="flex-1 overflow-y-auto no-scrollbar smooth-scroll px-5 pt-1 space-y-4"
+              style={{ paddingBottom: 'max(1.75rem, var(--safe-bottom))' }}
+            >
+              {ledger.status !== 'settled' &&
+                (ledger.simplification.mutualOffset > 0 ||
+                  ledger.simplification.netSettledInCycle !== 0) && (
+                  <div className="rounded-[22px] p-4 matte-well space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--md-primary)]">
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                        <span>
+                          {ledger.simplification.mutualOffset > 0
+                            ? 'Auto-Simplified Balance'
+                            : 'Cycle Breakdown'}
+                        </span>
+                      </div>
+                      {(ledger.simplification.owedToMeItems.length > 0 ||
+                        ledger.simplification.iOweItems.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('tick');
+                            setBreakdownExpanded((v) => !v);
+                          }}
+                          className="min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold card-surface text-[var(--md-on-surface-variant)] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>{breakdownExpanded ? 'Hide math' : 'Full math'}</span>
+                          <ChevronDown
+                            className={`w-3 h-3 transition-transform duration-200 ${
+                              breakdownExpanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div
+                        className="rounded-[16px] px-3 py-2"
+                        style={{ background: 'var(--md-collect-bg)' }}
+                      >
+                        <div
+                          className="text-[11px] font-medium"
+                          style={{ color: 'var(--md-collect-fg)' }}
+                        >
+                          They owe you
+                        </div>
+                        <div
+                          className="font-display font-bold text-[16px] tabular-nums mt-0.5"
+                          style={{ color: 'var(--md-collect-fg)' }}
+                        >
+                          +{formatCurrency(ledger.simplification.grossOwedToMe, currency)}
+                        </div>
+                      </div>
+                      <div
+                        className="rounded-[16px] px-3 py-2"
+                        style={{ background: 'var(--md-owe-bg)' }}
+                      >
+                        <div
+                          className="text-[11px] font-medium"
+                          style={{ color: 'var(--md-owe-fg)' }}
+                        >
+                          You owe {ledger.friend.name}
+                        </div>
+                        <div
+                          className="font-display font-bold text-[16px] tabular-nums mt-0.5"
+                          style={{ color: 'var(--md-owe-fg)' }}
+                        >
+                          −{formatCurrency(ledger.simplification.grossIOwe, currency)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {ledger.simplification.mutualOffset > 0 && (() => {
+                      const maxSide = Math.max(
+                        1,
+                        ledger.simplification.grossOwedToMe,
+                        ledger.simplification.grossIOwe,
+                      );
+                      const cancelPct = Math.min(
+                        100,
+                        Math.round((ledger.simplification.mutualOffset / maxSide) * 100),
+                      );
+                      const netPct = Math.min(
+                        100,
+                        Math.round((Math.abs(ledger.netBalance) / maxSide) * 100),
+                      );
+                      return (
+                        <div className="space-y-1.5">
+                          <div className="h-2 w-full rounded-full overflow-hidden bg-[var(--md-surface-container)] flex">
+                            <div
+                              style={{
+                                width: `${cancelPct}%`,
+                                background: 'color-mix(in srgb, var(--md-on-surface) 24%, transparent)',
+                              }}
+                              className="h-full"
+                            />
+                            <div
+                              style={{
+                                width: `${netPct}%`,
+                                background:
+                                  ledger.netBalance > 0
+                                    ? 'var(--md-collect-fg)'
+                                    : 'var(--md-owe-fg)',
+                              }}
+                              className="h-full rounded-r-full"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[12px] text-[var(--md-on-surface-variant)]">
+                            <span>
+                              {formatCurrency(ledger.simplification.mutualOffset, currency)} offset automatically
+                            </span>
+                            <span className="font-display font-bold tabular-nums text-[var(--md-on-surface)]">
+                              = {formatCurrency(Math.abs(ledger.netBalance), currency)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    <AnimatePresence>
+                      {breakdownExpanded && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -4, scaleY: 0.95 }}
+                          animate={{ opacity: 1, y: 0, scaleY: 1 }}
+                          exit={{ opacity: 0, y: -4, scaleY: 0.96 }}
+                          transition={SPRING_SNAPPY}
+                          style={{ transformOrigin: 'top center' }}
+                          className="border-t border-[color-mix(in_srgb,var(--md-on-surface)_8%,transparent)] pt-2.5 space-y-1.5 text-xs"
+                        >
+                          {ledger.simplification.owedToMeItems.map((it) => (
+                            <div key={it.id} className="flex items-center justify-between gap-2">
+                              <span className="text-[var(--md-on-surface-variant)] truncate">
+                                + {it.title} ({formatRelativeDateLabel(it.dateISO)})
+                              </span>
+                              <span
+                                className="font-semibold tabular-nums shrink-0"
+                                style={{ color: 'var(--md-collect-fg)' }}
+                              >
+                                +{formatCurrency(it.amount, currency)}
+                              </span>
+                            </div>
+                          ))}
+                          {ledger.simplification.iOweItems.map((it) => (
+                            <div key={it.id} className="flex items-center justify-between gap-2">
+                              <span className="text-[var(--md-on-surface-variant)] truncate">
+                                − {it.title} ({formatRelativeDateLabel(it.dateISO)})
+                              </span>
+                              <span
+                                className="font-semibold tabular-nums shrink-0"
+                                style={{ color: 'var(--md-owe-fg)' }}
+                              >
+                                −{formatCurrency(it.amount, currency)}
+                              </span>
+                            </div>
+                          ))}
+                          {ledger.simplification.netSettledInCycle !== 0 && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[var(--md-on-surface-variant)] truncate">
+                                Partial settlements in cycle
+                              </span>
+                              <span className="font-semibold tabular-nums text-[var(--md-primary)] shrink-0">
+                                {ledger.simplification.netSettledInCycle > 0 ? '+' : '−'}
+                                {formatCurrency(
+                                  Math.abs(ledger.simplification.netSettledInCycle),
+                                  currency,
+                                )}
+                              </span>
+                            </div>
+                          )}
+                          <div className="border-t border-[color-mix(in_srgb,var(--md-on-surface)_8%,transparent)] pt-1.5 flex items-center justify-between font-display font-bold text-[var(--md-on-surface)]">
+                            <span>
+                              Net {ledger.netBalance > 0 ? 'owed to you' : 'you owe'}
+                            </span>
+                            <span className="tabular-nums">
+                              {formatCurrency(Math.abs(ledger.netBalance), currency)}
+                            </span>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                )}
+
+              <div className="space-y-2.5">
+                <div className="text-[12.5px] font-medium text-[var(--md-on-surface-variant)] px-0.5">
+                  Timeline ({ledger.timeline.length})
+                </div>
+
+                {ledger.timeline.length === 0 ? (
+                  <div className="rounded-[20px] p-5 text-center matte-well">
+                    <p className="text-sm text-[var(--md-on-surface-variant)] m-0">
+                      No hangouts or settlements recorded with {ledger.friend.name} yet.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="relative pl-5 space-y-3">
+                    {/* Vertical soft connector rail */}
+                    {ledger.timeline.length > 1 && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute left-[5px] top-3 bottom-3 w-[1.5px] bg-[color-mix(in_srgb,var(--md-on-surface)_11%,transparent)]"
+                      />
+                    )}
+
+                    {ledger.timeline.map((item) => {
+                      const isSettlement = item.kind === 'settlement';
+                      const canEditExpense = Boolean(
+                        !isSettlement && item.sourceExpenseId && onEditExpense,
+                      );
+                      const positiveDelta = item.delta > 0;
+                      const dotColor = isSettlement
+                        ? 'var(--md-primary)'
+                        : positiveDelta
+                          ? 'var(--md-collect-fg)'
+                          : 'var(--md-owe-fg)';
+                      const runningText =
+                        item.runningBalanceAfter === 0
+                          ? 'Settled'
+                          : item.runningBalanceAfter > 0
+                            ? `Owes ${formatCurrency(item.runningBalanceAfter, currency)}`
+                            : `You owe ${formatCurrency(Math.abs(item.runningBalanceAfter), currency)}`;
+
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => {
+                            if (canEditExpense && item.sourceExpenseId) {
+                              triggerHaptic('tick');
+                              onEditExpense?.(item.sourceExpenseId);
+                            }
+                          }}
+                          role={canEditExpense ? 'button' : undefined}
+                          tabIndex={canEditExpense ? 0 : undefined}
+                          onKeyDown={(e) => {
+                            if (
+                              canEditExpense &&
+                              item.sourceExpenseId &&
+                              (e.key === 'Enter' || e.key === ' ')
+                            ) {
+                              e.preventDefault();
+                              triggerHaptic('tick');
+                              onEditExpense?.(item.sourceExpenseId);
+                            }
+                          }}
+                          className={`relative rounded-[18px] px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                            canEditExpense
+                              ? 'hover:bg-[color-mix(in_srgb,var(--md-on-surface)_5%,transparent)] cursor-pointer transition-colors'
+                              : ''
+                          }`}
+                        >
+                          {/* Connector dot aligned to vertical rail */}
+                          <span
+                            aria-hidden="true"
+                            className="absolute -left-[19px] top-1/2 -translate-y-1/2 w-[9px] h-[9px] rounded-full shadow-sm"
+                            style={{ background: dotColor }}
+                          />
+
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-[14.5px] text-[var(--md-on-surface)] truncate">
+                              {item.title}
+                            </div>
+                            <div className="text-[12px] text-[var(--md-on-surface-variant)] flex items-center gap-1.5 mt-0.5 truncate">
+                              <span>{formatRelativeDateLabel(item.dateISO)}</span>
+                              <span>·</span>
+                              <span>{runningText}</span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="text-right">
+                              <div
+                                className="font-display font-bold text-[14.5px] tabular-nums"
+                                style={{ color: dotColor }}
+                              >
+                                {positiveDelta ? '+' : '−'}
+                                {formatCurrency(Math.abs(item.delta), currency)}
+                              </div>
+                            </div>
+
+                            {canEditExpense && (
+                              <ChevronRight className="w-3.5 h-3.5 text-[var(--md-on-surface-variant)] opacity-50 shrink-0" />
+                            )}
+
+                            {isSettlement && item.sourceSettlementId && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDeleteSettlement(item.sourceSettlementId!);
+                                }}
+                                aria-label="Remove settlement entry"
+                                className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] hover:text-[var(--md-owe-fg)] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {peerBalances.length > 0 && (
+                <div className="space-y-2.5 pt-2">
+                  <div className="text-[12.5px] font-medium text-[var(--md-on-surface-variant)] px-0.5">
+                    With other friends
+                  </div>
+                  <div className="flex flex-col gap-[3px]">
+                    {peerBalances.map((pb, idx) => {
+                      const otherOwesFriend = pb.netBalance > 0;
+                      const amt = Math.abs(pb.netBalance);
+                      const fromId = otherOwesFriend ? pb.otherFriend.id : pb.friendId;
+                      const toId = otherOwesFriend ? pb.friendId : pb.otherFriend.id;
+                      const fromName = otherOwesFriend ? pb.otherFriend.name : ledger.friend.name;
+                      const toName = otherOwesFriend ? ledger.friend.name : pb.otherFriend.name;
+                      const radiusClass = getGroupedCardRadiusClass(idx, peerBalances.length);
+
+                      return (
+                        <div
+                          key={pb.otherFriend.id}
+                          className={`matte-well px-3.5 py-3 ${radiusClass} flex items-center justify-between gap-3`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div
+                              className="w-9 h-9 rounded-full flex items-center justify-center font-display font-bold text-[14px] shrink-0"
+                              style={getFriendAvatarStyle(pb.otherFriend.colorToken, mode)}
+                            >
+                              {pb.otherFriend.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[14px] font-medium text-[var(--md-on-surface)] truncate">
+                                {otherOwesFriend
+                                  ? `${pb.otherFriend.name} owes ${ledger.friend.name}`
+                                  : `${ledger.friend.name} owes ${pb.otherFriend.name}`}
+                              </div>
+                              {pb.latestTitle && (
+                                <div className="text-[11.5px] text-[var(--md-on-surface-variant)] truncate">
+                                  {pb.latestTitle}
+                                  {pb.latestDateISO
+                                    ? ` · ${formatRelativeDateLabel(pb.latestDateISO)}`
+                                    : ''}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className="font-display font-bold text-[14.5px] tabular-nums"
+                              style={{
+                                color: otherOwesFriend
+                                  ? 'var(--md-collect-fg)'
+                                  : 'var(--md-owe-fg)',
+                              }}
+                            >
+                              {otherOwesFriend ? '+' : '−'}
+                              {formatCurrency(amt, currency)}
+                            </span>
+
+                            {onSettlePeer && (
+                              <button
+                                type="button"
+                                onClick={() => onSettlePeer(fromId, toId, amt)}
+                                aria-label={`Settle ${fromName} to ${toName} ${formatCurrency(amt, currency)}`}
+                                className="w-8 h-8 rounded-full bg-[var(--md-surface-container)] flex items-center justify-center cursor-pointer text-[var(--md-collect-fg)]"
+                              >
+                                <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+            </>
+          )}
+        </MotionSheet>
+      )}
+    </AnimatePresence>
+  );
+});
+
+FriendDrawer.displayName = 'FriendDrawer';

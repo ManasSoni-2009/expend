@@ -1,0 +1,490 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { CheckCircle2, Download, RotateCcw, X } from 'lucide-react';
+import { useTabStore } from './hooks/useTabStore';
+import { useAppUpdater } from './hooks/useAppUpdater';
+import { useBackHandler } from './hooks/useBackHandler';
+import { TopBar } from './components/TopBar';
+import { FloatingDock, type ActiveTab } from './components/FloatingDock';
+import { HomeView } from './components/HomeView';
+import { PeopleView } from './components/PeopleView';
+import { InsightsView } from './components/InsightsView';
+import { QuickAddSheet } from './components/QuickAddSheet';
+import { FriendDrawer } from './components/FriendDrawer';
+import { SettingsSheet } from './components/SettingsSheet';
+import { CircleSimplifySheet } from './components/CircleSimplifySheet';
+import { UpdateSheet } from './components/UpdateSheet';
+import type { Expense, ExpenseType } from './types/ledger';
+import { SPRING_EXPRESSIVE, SPRING_SHEET, TAB_GLIDE_TRANSITION } from './design/motion';
+
+const TAB_ORDER: Record<ActiveTab, number> = {
+  home: 0,
+  people: 1,
+  insights: 2,
+};
+
+const TAB_GLIDE_VARIANTS = {
+  enter: (dir: number) => ({
+    x: dir * 24,
+    opacity: 0,
+  }),
+  center: {
+    x: 0,
+    opacity: 1,
+  },
+  exit: (dir: number) => ({
+    x: dir * -16,
+    opacity: 0,
+  }),
+};
+
+export function App() {
+  const {
+    state,
+    selectedMonth,
+    setSelectedMonth,
+    monthlySummary,
+    friendLedgersData,
+    smartOffsetPlan,
+    circleSimplification,
+    undoToast,
+    infoToast,
+    liveAnnouncement,
+    showInfoToast,
+    undoLastAction,
+    dismissUndoToast,
+    addFriend,
+    saveExpense,
+    deleteExpense,
+    settleFriend,
+    settleTransfer,
+    applySmartOffset,
+    applyCircleRewrite,
+    deleteSettlement,
+    updateSettings,
+    clearAndStartFresh,
+    loadSampleData,
+    importAppState,
+  } = useTabStore();
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const prevTabRef = useRef<ActiveTab>('home');
+  const [tabDirection, setTabDirection] = useState<number>(1);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddInitialType, setQuickAddInitialType] = useState<ExpenseType>('solo');
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [activeFriendId, setActiveFriendId] = useState<string | null>(null);
+  const [simplifyOpen, setSimplifyOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+
+  const handleOpenUpdates = useCallback(() => setUpdatesOpen(true), []);
+  const handleCloseUpdates = useCallback(() => setUpdatesOpen(false), []);
+
+  const updater = useAppUpdater({
+    autoCheckEnabled: state.settings.autoCheckUpdates !== false,
+    notificationsEnabled: state.settings.releaseNotifications !== false,
+    onOpenUpdatesSheet: handleOpenUpdates,
+    onShowInfo: showInfoToast,
+  });
+
+  const anySheetOpen =
+    quickAddOpen || Boolean(activeFriendId) || simplifyOpen || settingsOpen || updatesOpen;
+
+  const activeFriendLedger = useMemo(
+    () => friendLedgersData.ledgers.find((l) => l.friend.id === activeFriendId) ?? null,
+    [friendLedgersData.ledgers, activeFriendId],
+  );
+
+  // Hardware Back / Esc stack dismissal
+  useBackHandler(
+    useMemo(
+      () => [
+        { active: updatesOpen, close: () => setUpdatesOpen(false) },
+        { active: settingsOpen, close: () => setSettingsOpen(false) },
+        { active: simplifyOpen, close: () => setSimplifyOpen(false) },
+        {
+          active: quickAddOpen,
+          close: () => {
+            setQuickAddOpen(false);
+            setEditingExpense(null);
+          },
+        },
+        { active: Boolean(activeFriendId), close: () => setActiveFriendId(null) },
+      ],
+      [updatesOpen, settingsOpen, simplifyOpen, activeFriendId, quickAddOpen],
+    ),
+  );
+
+  const openNewQuickAdd = useCallback((initial: ExpenseType = 'solo') => {
+    setEditingExpense(null);
+    setQuickAddInitialType(initial);
+    setQuickAddOpen(true);
+  }, []);
+
+  const openQuickHangout = useCallback(() => {
+    openNewQuickAdd('i_paid');
+  }, [openNewQuickAdd]);
+
+  const handleDockQuickAdd = useCallback(() => {
+    openNewQuickAdd('solo');
+  }, [openNewQuickAdd]);
+
+  const openEditQuickAdd = useCallback((expense: Expense) => {
+    setEditingExpense(expense);
+    setQuickAddOpen(true);
+  }, []);
+
+  const openEditExpenseById = useCallback(
+    (expenseId: string) => {
+      const target = state.expenses.find((e) => e.id === expenseId);
+      if (target) {
+        setEditingExpense(target);
+        setQuickAddOpen(true);
+      }
+    },
+    [state.expenses],
+  );
+
+  const handleSelectTab = useCallback((nextTab: ActiveTab) => {
+    const prevOrder = TAB_ORDER[prevTabRef.current];
+    const nextOrder = TAB_ORDER[nextTab];
+    setTabDirection(nextOrder >= prevOrder ? 1 : -1);
+    prevTabRef.current = nextTab;
+    setActiveTab(nextTab);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, []);
+
+  const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
+  const handleCloseSettings = useCallback(() => setSettingsOpen(false), []);
+  const handleOpenSimplify = useCallback(() => setSimplifyOpen(true), []);
+  const handleCloseSimplify = useCallback(() => setSimplifyOpen(false), []);
+  const handleCloseFriend = useCallback(() => setActiveFriendId(null), []);
+  const handleOpenFriend = useCallback((fid: string) => setActiveFriendId(fid), []);
+  const handleViewAllLedger = useCallback(() => {
+    handleSelectTab('insights');
+  }, [handleSelectTab]);
+  const handleSettleFriend = useCallback(
+    (fid: string, net: number, partial?: number, note?: string) =>
+      settleFriend(fid, net, partial, note),
+    [settleFriend],
+  );
+  const handleCloseQuickAdd = useCallback(() => {
+    setQuickAddOpen(false);
+    setEditingExpense(null);
+  }, []);
+
+  return (
+    <div
+      className="relative min-h-[100dvh] w-full flex justify-center selection:bg-[var(--md-primary-container)] bg-[var(--md-surface-dim)] overflow-x-clip"
+      style={{ color: 'var(--md-on-surface)' }}
+    >
+      {/* Native iOS / Android 16 Scale-Back Presentation Wrapper */}
+      <motion.div
+        animate={{
+          scale: anySheetOpen ? 0.955 : 1,
+          borderRadius: anySheetOpen ? 28 : 0,
+        }}
+        transition={SPRING_SHEET}
+        style={{ transformOrigin: 'center 18%', willChange: 'transform' }}
+        className="relative z-10 w-full max-w-[430px] min-h-[100dvh] flex flex-col bg-[var(--md-surface)] sm:my-3 sm:min-h-[calc(100dvh-1.5rem)] sm:rounded-[38px] sm:overflow-x-clip sm:shadow-[0_24px_80px_rgba(0,0,0,0.45)] sm:ring-1 sm:ring-white/10"
+      >
+        <TopBar
+          selectedMonth={selectedMonth}
+          onSelectMonth={setSelectedMonth}
+          onOpenSettings={handleOpenSettings}
+          themeId={state.settings.themeId}
+          expenses={state.expenses}
+          showDemoPill={state.isSampleData && !state.sampleBannerDismissed}
+          hasUpdateAvailable={updater.hasUpdate}
+          onClearDemo={clearAndStartFresh}
+        />
+
+        <main className="relative z-10 flex-1 overflow-x-clip app-scroll">
+          <AnimatePresence mode="popLayout" custom={tabDirection} initial={false}>
+            {activeTab === 'home' && (
+              <motion.div
+                key="tab-home"
+                custom={tabDirection}
+                variants={TAB_GLIDE_VARIANTS}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={TAB_GLIDE_TRANSITION}
+                style={{ willChange: 'transform, opacity' }}
+              >
+                <HomeView
+                  selectedMonth={selectedMonth}
+                  monthlySummary={monthlySummary}
+                  monthlyBudget={state.settings.monthlyBudget}
+                  currency={state.settings.currency}
+                  friends={state.friends}
+                  toPayList={friendLedgersData.toPayList}
+                  toCollectList={friendLedgersData.toCollectList}
+                  pendingList={friendLedgersData.pendingList}
+                  totalToPay={friendLedgersData.totalToPay}
+                  totalToCollect={friendLedgersData.totalToCollect}
+                  onSettleFriend={handleSettleFriend}
+                  onOpenFriend={handleOpenFriend}
+                  onEditExpense={openEditQuickAdd}
+                  onOpenQuickHangout={openQuickHangout}
+                  onViewAllLedger={handleViewAllLedger}
+                />
+              </motion.div>
+            )}
+
+            {activeTab === 'people' && (
+              <motion.div
+                key="tab-people"
+                custom={tabDirection}
+                variants={TAB_GLIDE_VARIANTS}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={TAB_GLIDE_TRANSITION}
+                style={{ willChange: 'transform, opacity' }}
+              >
+                <PeopleView
+                  ledgers={friendLedgersData.ledgers}
+                  totalToPay={friendLedgersData.totalToPay}
+                  totalToCollect={friendLedgersData.totalToCollect}
+                  smartOffsetPlan={smartOffsetPlan}
+                  circlePlan={circleSimplification}
+                  currency={state.settings.currency}
+                  mode={state.settings.mode}
+                  onOpenFriend={handleOpenFriend}
+                  onSettleFriend={handleSettleFriend}
+                  onAddFriend={addFriend}
+                  onOpenSimplify={handleOpenSimplify}
+                />
+              </motion.div>
+            )}
+
+            {activeTab === 'insights' && (
+              <motion.div
+                key="tab-insights"
+                custom={tabDirection}
+                variants={TAB_GLIDE_VARIANTS}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={TAB_GLIDE_TRANSITION}
+                style={{ willChange: 'transform, opacity' }}
+              >
+                <InsightsView
+                  selectedMonth={selectedMonth}
+                  monthlySummary={monthlySummary}
+                  currency={state.settings.currency}
+                  friends={state.friends}
+                  onEditExpense={openEditQuickAdd}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
+      </motion.div>
+
+      <FloatingDock
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        onOpenQuickAdd={handleDockQuickAdd}
+        pendingCount={friendLedgersData.pendingList.length}
+      />
+
+      {/* Floating Frosted Undo / Info Toasts */}
+      <div
+        className="fixed inset-x-0 z-[45] flex flex-col items-center gap-2 pointer-events-none px-4"
+        style={{ bottom: 'calc(6.25rem + var(--safe-bottom))' }}
+      >
+        <AnimatePresence>
+          {undoToast && (
+            <motion.div
+              key={undoToast.id}
+              initial={{ opacity: 0, y: 18, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.94 }}
+              transition={SPRING_EXPRESSIVE}
+              className="glass-popover pointer-events-auto w-full max-w-[388px] rounded-full pl-4 pr-2 py-1.5 flex items-center justify-between gap-2"
+              style={{
+                backdropFilter: 'blur(24px) saturate(150%)',
+                WebkitBackdropFilter: 'blur(24px) saturate(150%)',
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
+                <span className="text-xs font-medium text-[var(--md-on-surface)] truncate">
+                  {undoToast.message}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={undoLastAction}
+                  className="min-h-[36px] px-3 rounded-full inline-flex items-center gap-1 text-xs font-bold cursor-pointer"
+                  style={{
+                    background: 'var(--md-primary-container)',
+                    color: 'var(--md-on-primary-container)',
+                  }}
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Undo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissUndoToast}
+                  aria-label="Dismiss notification"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {infoToast && (
+            <motion.div
+              key={infoToast.id}
+              initial={{ opacity: 0, y: 14, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.94 }}
+              transition={SPRING_EXPRESSIVE}
+              className="glass-popover pointer-events-auto rounded-full px-4 py-2 text-xs font-semibold text-[var(--md-on-surface)]"
+              style={{
+                backdropFilter: 'blur(24px) saturate(150%)',
+                WebkitBackdropFilter: 'blur(24px) saturate(150%)',
+              }}
+            >
+              {infoToast.message}
+            </motion.div>
+          )}
+
+          {updater.showBanner && !undoToast && !infoToast && !anySheetOpen && updater.release && (
+            <motion.div
+              key={`update_${updater.release.tagName}`}
+              initial={{ opacity: 0, y: 16, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.94 }}
+              transition={SPRING_EXPRESSIVE}
+              className="glass-popover pointer-events-auto w-full max-w-[388px] rounded-full pl-4 pr-2 py-1.5 flex items-center justify-between gap-2"
+              style={{
+                backdropFilter: 'blur(24px) saturate(150%)',
+                WebkitBackdropFilter: 'blur(24px) saturate(150%)',
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Download className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
+                <span className="text-xs font-medium text-[var(--md-on-surface)] truncate">
+                  expend {updater.release.tagName} available
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleOpenUpdates}
+                  className="min-h-[36px] px-3 rounded-full text-xs font-bold cursor-pointer"
+                  style={{
+                    background: 'var(--md-primary-container)',
+                    color: 'var(--md-on-primary-container)',
+                  }}
+                >
+                  Update
+                </button>
+                <button
+                  type="button"
+                  onClick={updater.dismissBanner}
+                  aria-label="Dismiss update notification"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Accessible screen-reader live region */}
+      <p role="status" className="sr-only">
+        {liveAnnouncement}
+      </p>
+
+      {/* Isolated Draggable Bottom Sheets */}
+      <QuickAddSheet
+        open={quickAddOpen}
+        initialType={quickAddInitialType}
+        editingExpense={editingExpense}
+        friends={state.friends}
+        currency={state.settings.currency}
+        mode={state.settings.mode}
+        onClose={handleCloseQuickAdd}
+        onSave={saveExpense}
+        onDelete={deleteExpense}
+      />
+
+      <FriendDrawer
+        ledger={activeFriendLedger}
+        peerBalances={
+          activeFriendId
+            ? circleSimplification.peerBalancesByFriendId[activeFriendId] ?? []
+            : []
+        }
+        currency={state.settings.currency}
+        mode={state.settings.mode}
+        onClose={handleCloseFriend}
+        onSettle={handleSettleFriend}
+        onSettlePeer={settleTransfer}
+        onDeleteSettlement={deleteSettlement}
+        onEditExpense={openEditExpenseById}
+        onShowInfo={showInfoToast}
+      />
+
+      <CircleSimplifySheet
+        open={simplifyOpen}
+        circlePlan={circleSimplification}
+        smartOffsetPlan={smartOffsetPlan}
+        currency={state.settings.currency}
+        onClose={handleCloseSimplify}
+        onApplyCircleRewrite={applyCircleRewrite}
+        onSettleTransfer={settleTransfer}
+        onApplyUserOffset={applySmartOffset}
+        onShowInfo={showInfoToast}
+      />
+
+      <SettingsSheet
+        open={settingsOpen}
+        state={state}
+        onClose={handleCloseSettings}
+        onUpdateSettings={updateSettings}
+        onLoadSampleData={loadSampleData}
+        onClearAllData={clearAndStartFresh}
+        onImportState={importAppState}
+        onShowInfo={showInfoToast}
+        appVersion={updater.appDetails.versionName}
+        hasUpdateAvailable={updater.hasUpdate}
+        latestReleaseTag={updater.release?.tagName ?? null}
+        onOpenUpdates={handleOpenUpdates}
+      />
+
+      <UpdateSheet
+        open={updatesOpen}
+        onClose={handleCloseUpdates}
+        appDetails={updater.appDetails}
+        phase={updater.phase}
+        progress={updater.progress}
+        error={updater.error}
+        release={updater.release}
+        lastCheckedAt={updater.lastCheckedAt}
+        autoCheckEnabled={state.settings.autoCheckUpdates !== false}
+        notificationsEnabled={state.settings.releaseNotifications !== false}
+        onToggleAutoCheck={(next) => updateSettings({ autoCheckUpdates: next })}
+        onToggleNotifications={(next) => updateSettings({ releaseNotifications: next })}
+        onCheckNow={() => void updater.checkForUpdates(true)}
+        onInstallUpdate={updater.installUpdate}
+        onOpenReleasesPage={updater.openGitHubReleases}
+        onRequestNotifyPermission={() => void updater.requestNotifyPermission()}
+      />
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,19 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-apk/
+android/app/src/main/assets/www/
+tsconfig.tsbuildinfo
+
+# Keystores & credentials
+*.jks
+*.keystore
+.env
+.env.*
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

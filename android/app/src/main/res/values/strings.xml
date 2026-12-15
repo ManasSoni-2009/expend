@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">expend</string>
+    <string name="app_tagline">Personal spend &amp; friend tabs, simplified.</string>
+    <string name="github_repo">ManasSoni-2009/expend</string>
+    <string name="update_channel_name">App Updates</string>
+    <string name="update_channel_desc">Alerts when a new release of expend is published on GitHub</string>
+</resources>
