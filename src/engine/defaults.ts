@@ -6,7 +6,7 @@ export function createEmptyState(prevSettings?: TabAppState['settings']): TabApp
     expenses: [],
     settlements: [],
     settings: prevSettings ?? {
-      themeId: 'electric-sage',
+      themeId: 'monochrome-ink',
       mode: 'dark',
       currency: '₹',
       monthlyBudget: null,

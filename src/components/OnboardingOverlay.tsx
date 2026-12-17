@@ -176,7 +176,7 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
 
         {/* Interactive Stage Area */}
         <div className="flex-1 min-h-0 flex flex-col justify-center overflow-y-auto overflow-x-hidden no-scrollbar py-2">
-          <AnimatePresence mode="wait" custom={dir}>
+          <AnimatePresence mode="popLayout" custom={dir} initial={false}>
             {step === 0 && (
               <motion.div
                 key="onboard-0"

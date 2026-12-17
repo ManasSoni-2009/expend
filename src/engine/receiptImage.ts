@@ -22,7 +22,7 @@ function resolveReceiptTheme(options?: ReceiptThemeOptions): {
   if (!options?.mode && typeof document !== 'undefined') {
     mode = document.documentElement.classList.contains('light') ? 'light' : 'dark';
   }
-  const themeId: ThemeId = options?.themeId ?? 'electric-sage';
+  const themeId: ThemeId = options?.themeId ?? 'monochrome-ink';
   return {
     mode,
     tokens: getThemeTokens(themeId, mode),

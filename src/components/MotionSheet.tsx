@@ -29,10 +29,12 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
   children,
 }) => {
   const dragY = useMotionValue(0);
+  const dragAnimRef = useRef<{ stop: () => void } | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     return () => {
+      dragAnimRef.current?.stop();
       cleanupRef.current?.();
     };
   }, []);
@@ -41,8 +43,10 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
     (e: React.PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
 
+      dragAnimRef.current?.stop();
       cleanupRef.current?.();
 
+      const startOffset = dragY.get();
       const startY = e.clientY;
       let lastY = e.clientY;
       let lastTime = performance.now();
@@ -50,7 +54,7 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
 
       const onMove = (ev: PointerEvent) => {
         if (ev.pointerId !== e.pointerId) return;
-        const dy = ev.clientY - startY;
+        const dy = startOffset + (ev.clientY - startY);
         const clamped = dy >= 0 ? dy : dy * 0.14;
         const now = performance.now();
         const dt = now - lastTime;
@@ -70,7 +74,10 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
           triggerHaptic('tick');
           onClose();
         } else {
-          animate(dragY, 0, SPRING_SHEET);
+          dragAnimRef.current = animate(dragY, 0, {
+            ...SPRING_SHEET,
+            velocity: velocityY,
+          });
         }
       };
 

@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { formatMonthLabel, getMonthKey, getTodayISO, shiftMonthKey } from '../engine/ledger';
 import { SPRING_SHEET, SPRING_SNAPPY } from '../design/motion';
-import { THEME_DEFINITIONS } from '../design/tokens';
 import type { Expense, ThemeId } from '../types/ledger';
 import { triggerHaptic } from '../design/haptics';
 
@@ -37,11 +36,6 @@ export const TopBar: React.FC<TopBarProps> = memo(({
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const activeTheme = useMemo(
-    () => THEME_DEFINITIONS.find((t) => t.id === themeId) ?? THEME_DEFINITIONS[0],
-    [themeId],
-  );
-
   const monthOptions = useMemo(() => {
     const currentMonth = getMonthKey(getTodayISO());
     const set = new Set<string>();
@@ -57,6 +51,7 @@ export const TopBar: React.FC<TopBarProps> = memo(({
 
   return (
     <header
+      data-theme={themeId}
       className="sticky top-0 z-20 px-5 pb-2 transition-colors duration-150"
       style={{
         paddingTop: 'max(0.75rem, var(--safe-top))',
@@ -186,7 +181,7 @@ export const TopBar: React.FC<TopBarProps> = memo(({
               style={{
                 backgroundColor: hasUpdateAvailable
                   ? 'var(--md-owe-fg)'
-                  : activeTheme.swatchPrimary,
+                  : 'var(--md-primary)',
               }}
             />
           </motion.button>

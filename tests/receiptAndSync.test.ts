@@ -24,6 +24,8 @@ describe('Production Clean Slate, Breakdown Notes & Cloud Sync Envelope', () => 
     expect(empty.expenses).toHaveLength(0);
     expect(empty.settlements).toHaveLength(0);
     expect(empty.isSampleData).toBe(false);
+    expect(empty.settings.themeId).toBe('monochrome-ink');
+    expect(empty.settings.mode).toBe('dark');
     expect(hasUserLedgerEntries(empty)).toBe(false);
   });
 

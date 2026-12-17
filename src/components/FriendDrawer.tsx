@@ -46,7 +46,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
   ledger,
   peerBalances = [],
   currency,
-  themeId = 'electric-sage',
+  themeId = 'monochrome-ink',
   mode,
   onClose,
   onSettle,

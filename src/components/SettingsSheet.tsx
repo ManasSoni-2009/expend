@@ -251,6 +251,8 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                           <span
                             className="relative w-[46px] h-[46px] rounded-full flex items-center justify-center"
                             style={{
+                              border:
+                                '1px solid color-mix(in srgb, var(--md-on-surface) 14%, transparent)',
                               boxShadow: active
                                 ? '0 0 0 2px var(--md-surface), 0 0 0 4px var(--md-primary)'
                                 : undefined,

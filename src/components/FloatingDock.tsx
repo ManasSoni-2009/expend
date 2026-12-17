@@ -9,7 +9,12 @@ import React, {
 } from 'react';
 import { animate, motion, useMotionValue } from 'framer-motion';
 import { BarChart3, Home, Plus, Users } from 'lucide-react';
-import { SPRING_SNAPPY } from '../design/motion';
+import {
+  SPRING_LIQUID_LEAD,
+  SPRING_LIQUID_TRAIL,
+  SPRING_PRESS,
+  SPRING_SNAPPY,
+} from '../design/motion';
 import { triggerHaptic } from '../design/haptics';
 
 export type ActiveTab = 'home' | 'people' | 'insights';
@@ -41,8 +46,6 @@ const TABS: Array<{
   { id: 'people', label: 'People', Icon: Users },
   { id: 'insights', label: 'Ledger', Icon: BarChart3 },
 ];
-
-const LIQUID_SPRING = SPRING_SNAPPY;
 
 function interpolateSlotRect(
   p: number,
@@ -100,9 +103,8 @@ function centerXToProgress(centerX: number, slots: SlotRect[]): number {
 }
 
 /**
- * Precision Translucent Floating Dock (blur reserved strictly here & undo toasts)
- * with 100% flat matte active indicator pill, clean offset notification dot,
- * and detached 62x62 flat solid primary FAB.
+ * Translucent Floating Dock with interruptible dual-spring liquid droplet highlight
+ * physics (horizontal elongation + vertical pinch + corner radius morphing).
  */
 export const FloatingDock: React.FC<FloatingDockProps> = memo(({
   activeTab,
@@ -121,12 +123,18 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
   const [ready, setReady] = useState(false);
   const [dragHoverIndex, setDragHoverIndex] = useState<number | null>(null);
 
-  const progress = useMotionValue(activeIndex);
+  const leadP = useMotionValue(activeIndex);
+  const trailP = useMotionValue(activeIndex);
+  const pressScale = useMotionValue(1);
+
   const pillX = useMotionValue(5);
   const pillWidth = useMotionValue(96);
-  const pillScale = useMotionValue(1);
+  const pillScaleY = useMotionValue(1);
+  const pillRadius = useMotionValue(26);
 
-  const progressAnimRef = useRef<{ stop: () => void } | null>(null);
+  const leadAnimRef = useRef<{ stop: () => void } | null>(null);
+  const trailAnimRef = useRef<{ stop: () => void } | null>(null);
+  const pressAnimRef = useRef<{ stop: () => void } | null>(null);
   const hasInitRef = useRef(false);
   const suppressClickUntilRef = useRef(0);
   const lastCommittedFromDragRef = useRef<ActiveTab | null>(null);
@@ -144,18 +152,45 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
     lastHoverIndex: 0,
   });
 
-  const syncPillGeometryFromProgress = useCallback((p: number) => {
+  const syncLiquidPill = useCallback(() => {
     const slots = slotsRef.current;
     if (slots.length === 0) return;
-    const { x, width } = interpolateSlotRect(p, slots);
+
+    const lead = leadP.get();
+    const trail = trailP.get();
+    const leadRect = interpolateSlotRect(lead, slots);
+    const trailRect = interpolateSlotRect(trail, slots);
+
+    const maxStretch = leadRect.width * 0.48;
+    const rawLag = Math.abs(leadRect.x - trailRect.x) * 0.64;
+    const lag = Math.min(maxStretch, rawLag);
+
+    const press = pressScale.get();
+    const pressExtraW = Math.max(0, press - 1) * leadRect.width * 0.45;
+    const totalW = leadRect.width + lag + pressExtraW * 2;
+    const x =
+      (leadRect.x >= trailRect.x ? leadRect.x - lag : leadRect.x) - pressExtraW;
+
+    const elongRatio = lag / Math.max(1, leadRect.width);
+    const pinchY = (1 - Math.min(0.11, elongRatio * 0.22)) * (1 + (press - 1) * 0.35);
+    const cornerR = 26 - Math.min(7.5, elongRatio * 15.5);
+
     pillX.set(x);
-    pillWidth.set(width);
-  }, [pillWidth, pillX]);
+    pillWidth.set(totalW);
+    pillScaleY.set(pinchY);
+    pillRadius.set(cornerR);
+  }, [leadP, pillRadius, pillScaleY, pillWidth, pillX, pressScale, trailP]);
 
   useEffect(() => {
-    const unsub = progress.on('change', syncPillGeometryFromProgress);
-    return () => unsub();
-  }, [progress, syncPillGeometryFromProgress]);
+    const u1 = leadP.on('change', syncLiquidPill);
+    const u2 = trailP.on('change', syncLiquidPill);
+    const u3 = pressScale.on('change', syncLiquidPill);
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, [leadP, pressScale, syncLiquidPill, trailP]);
 
   const measureSlots = useCallback(() => {
     const nextSlots: SlotRect[] = [];
@@ -179,9 +214,9 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
     if (!changed) return;
 
     slotsRef.current = nextSlots;
-    syncPillGeometryFromProgress(progress.get());
+    syncLiquidPill();
     setReady(true);
-  }, [progress, syncPillGeometryFromProgress]);
+  }, [syncLiquidPill]);
 
   useLayoutEffect(() => {
     measureSlots();
@@ -198,11 +233,30 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
     return () => observer.disconnect();
   }, [measureSlots]);
 
+  const animatePillToIndex = useCallback(
+    (targetIdx: number, flickVelocity?: number) => {
+      const vLead = flickVelocity !== undefined ? flickVelocity : leadP.getVelocity();
+      const vTrail = flickVelocity !== undefined ? flickVelocity * 0.65 : trailP.getVelocity();
+      leadAnimRef.current?.stop();
+      trailAnimRef.current?.stop();
+      leadAnimRef.current = animate(leadP, targetIdx, {
+        ...SPRING_LIQUID_LEAD,
+        velocity: Math.max(-10, Math.min(10, vLead)),
+      });
+      trailAnimRef.current = animate(trailP, targetIdx, {
+        ...SPRING_LIQUID_TRAIL,
+        velocity: Math.max(-8, Math.min(8, vTrail)),
+      });
+    },
+    [leadP, trailP],
+  );
+
   useEffect(() => {
     if (dragStateRef.current.didDrag || slotsRef.current.length === 0) return;
     if (!hasInitRef.current) {
-      progress.set(activeIndex);
-      syncPillGeometryFromProgress(activeIndex);
+      leadP.set(activeIndex);
+      trailP.set(activeIndex);
+      syncLiquidPill();
       hasInitRef.current = true;
       return;
     }
@@ -210,9 +264,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
       lastCommittedFromDragRef.current = null;
       return;
     }
-    progressAnimRef.current?.stop();
-    progressAnimRef.current = animate(progress, activeIndex, LIQUID_SPRING);
-  }, [activeIndex, activeTab, progress, syncPillGeometryFromProgress]);
+    animatePillToIndex(activeIndex);
+  }, [activeIndex, activeTab, animatePillToIndex, leadP, syncLiquidPill, trailP]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -221,9 +274,15 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
 
     const navRect = e.currentTarget.getBoundingClientRect();
     const localX = e.clientX - navRect.left;
-    const curRect = interpolateSlotRect(progress.get(), slots);
+    const curRect = interpolateSlotRect(leadP.get(), slots);
     const curCenter = curRect.x + curRect.width / 2;
-    const grabbedInside = localX >= curRect.x - 4 && localX <= curRect.x + curRect.width + 4;
+    const grabbedInside = localX >= curRect.x - 6 && localX <= curRect.x + curRect.width + 6;
+
+    // Interrupt running liquid transitions cleanly on touch without waiting
+    if (grabbedInside) {
+      leadAnimRef.current?.stop();
+      trailAnimRef.current?.stop();
+    }
 
     dragStateRef.current = {
       pointerId: e.pointerId,
@@ -239,7 +298,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
     };
 
     if (grabbedInside) {
-      animate(pillScale, 1.02, { duration: 0.1 });
+      pressAnimRef.current?.stop();
+      pressAnimRef.current = animate(pressScale, 1.04, SPRING_PRESS);
     }
   };
 
@@ -250,10 +310,12 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
 
     const totalDx = e.clientX - st.startClientX;
     if (!st.didDrag) {
-      if (Math.abs(totalDx) < 6) return;
+      if (Math.abs(totalDx) < 5) return;
       st.didDrag = true;
-      progressAnimRef.current?.stop();
-      animate(pillScale, 1.02, { duration: 0.1 });
+      leadAnimRef.current?.stop();
+      trailAnimRef.current?.stop();
+      pressAnimRef.current?.stop();
+      pressAnimRef.current = animate(pressScale, 1.04, SPRING_PRESS);
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -263,7 +325,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
 
     const navRect = e.currentTarget.getBoundingClientRect();
     const localX = e.clientX - navRect.left;
-    const curRect = interpolateSlotRect(progress.get(), slots);
+    const curRect = interpolateSlotRect(leadP.get(), slots);
 
     if (!st.grabbedInside && Math.abs(st.grabOffsetX) > 1.5) {
       st.grabOffsetX *= 0.68;
@@ -277,13 +339,14 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
     const dtMs = now - st.lastTime;
     if (dtMs >= 5) {
       const clampedDtSec = Math.min(48, dtMs) / 1000;
-      const stepSlotsPerSec = (rawP - progress.get()) / clampedDtSec;
+      const stepSlotsPerSec = (rawP - leadP.get()) / clampedDtSec;
       st.velocityP = st.velocityP * 0.7 + stepSlotsPerSec * 0.3;
       st.lastClientX = e.clientX;
       st.lastTime = now;
     }
 
-    progress.set(rawP);
+    leadP.set(rawP);
+    trailP.set(trailP.get() + (rawP - trailP.get()) * 0.36);
 
     const nearestIdx = Math.max(0, Math.min(TABS.length - 1, Math.round(rawP)));
     if (nearestIdx !== st.lastHoverIndex) {
@@ -301,7 +364,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
   };
 
   const finishPointerDrag = (e: React.PointerEvent<HTMLElement>) => {
-    animate(pillScale, 1, { duration: 0.14 });
+    pressAnimRef.current?.stop();
+    pressAnimRef.current = animate(pressScale, 1, SPRING_PRESS);
 
     const st = dragStateRef.current;
     if (!st.active || st.pointerId !== e.pointerId) return;
@@ -316,6 +380,9 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
     }
 
     if (!st.didDrag) {
+      if (st.grabbedInside) {
+        animatePillToIndex(activeIndex);
+      }
       setDragHoverIndex(null);
       return;
     }
@@ -323,17 +390,12 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
     st.didDrag = false;
     suppressClickUntilRef.current = performance.now() + 150;
 
-    const curP = progress.get();
+    const curP = leadP.get();
     const flickBias = Math.max(-0.38, Math.min(0.38, st.velocityP * 0.085));
     const targetIdx = Math.max(0, Math.min(TABS.length - 1, Math.round(curP + flickBias)));
     const targetTab = TABS[targetIdx].id;
 
-    progressAnimRef.current?.stop();
-    progressAnimRef.current = animate(progress, targetIdx, {
-      ...LIQUID_SPRING,
-      velocity: Math.max(-8, Math.min(8, st.velocityP)),
-    });
-
+    animatePillToIndex(targetIdx, st.velocityP);
     setDragHoverIndex(null);
 
     if (targetTab !== activeTab) {
@@ -389,16 +451,17 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
               }}
             />
 
-            {/* 100% Flat High-Contrast Matte Active Pill */}
+            {/* Liquid Droplet Highlight Pill (Dual-Spring Stretch + Soft Corner Morphing) */}
             <motion.div
               aria-hidden="true"
-              className={`dock-active-pill pointer-events-none absolute top-[5px] bottom-[5px] left-0 rounded-full will-change-transform transition-opacity duration-150 ${
+              className={`dock-active-pill pointer-events-none absolute top-[5px] bottom-[5px] left-0 will-change-transform transition-opacity duration-150 ${
                 ready ? 'opacity-100' : 'opacity-0'
               }`}
               style={{
                 x: pillX,
                 width: pillWidth,
-                scale: pillScale,
+                scaleY: pillScaleY,
+                borderRadius: pillRadius,
               }}
             />
 
@@ -439,8 +502,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
                   )}
 
                   <motion.span
-                    animate={{ scale: isHighlighted ? [0.94, 1.04, 1] : 1 }}
-                    transition={LIQUID_SPRING}
+                    animate={{ scale: isHighlighted ? 1.06 : 1 }}
+                    transition={SPRING_LIQUID_LEAD}
                     className="inline-flex items-center justify-center"
                     style={{
                       color: isHighlighted ? 'var(--md-primary)' : 'var(--md-on-surface)',

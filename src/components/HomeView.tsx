@@ -364,7 +364,7 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
                               >
                                 <motion.span
                                   animate={{
-                                    scale: checkingOff ? [1, 1.16, 1] : 1,
+                                    scale: checkingOff ? 1.12 : 1,
                                     backgroundColor: checkingOff
                                       ? 'var(--md-primary)'
                                       : 'transparent',
@@ -385,7 +385,7 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
                                         pathLength: checkingOff ? 1 : 0,
                                         opacity: checkingOff ? 1 : 0,
                                       }}
-                                      transition={{ duration: 0.2 }}
+                                      transition={SPRING_SNAPPY}
                                     />
                                   </svg>
                                 </motion.span>

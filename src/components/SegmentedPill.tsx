@@ -1,6 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { SPRING_SNAPPY } from '../design/motion';
+import { SPRING_LIQUID_LEAD, SPRING_SNAPPY } from '../design/motion';
 import { triggerHaptic } from '../design/haptics';
 
 export interface SegmentedOption<T extends string> {
@@ -94,7 +94,7 @@ export function SegmentedPill<T extends string>({
           aria-hidden="true"
           initial={false}
           animate={{ x: `${activeIndex * 100}%` }}
-          transition={SPRING_SNAPPY}
+          transition={SPRING_LIQUID_LEAD}
           style={{
             top: padPx,
             bottom: padPx,
@@ -113,7 +113,7 @@ export function SegmentedPill<T extends string>({
               x: compactGeom.left,
               width: compactGeom.width,
             }}
-            transition={SPRING_SNAPPY}
+            transition={SPRING_LIQUID_LEAD}
             style={{
               top: padPx,
               bottom: padPx,

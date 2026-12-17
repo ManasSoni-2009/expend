@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, useMotionValue, useTransform } from 'framer-motion';
 import { Check } from 'lucide-react';
 import { SPRING_EXPRESSIVE, SPRING_SNAPPY } from '../design/motion';
@@ -35,6 +35,15 @@ export const SwipeToSettleRow: React.FC<SwipeToSettleRowProps> = ({
   const revealOpacity = useTransform(dragX, [14, 72], [0, 1]);
   const revealScale = useTransform(dragX, [14, 88], [0.85, 1.04]);
   const draggingRef = useRef(false);
+  const settleTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+      }
+    };
+  }, []);
 
   const isToPay = netBalance < 0;
   const semanticColor = isToPay ? 'var(--md-owe-fg)' : 'var(--md-collect-fg)';
@@ -44,9 +53,10 @@ export const SwipeToSettleRow: React.FC<SwipeToSettleRowProps> = ({
     if (checkingOff) return;
     setCheckingOff(true);
     triggerHaptic('confirm');
-    window.setTimeout(() => {
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
       onSettle(friendId, netBalance);
-    }, 220);
+    }, 190);
   };
 
   return (
@@ -93,6 +103,7 @@ export const SwipeToSettleRow: React.FC<SwipeToSettleRowProps> = ({
         dragConstraints={{ left: 0, right: 132 }}
         dragElastic={{ left: 0.04, right: 0.25 }}
         dragSnapToOrigin
+        dragTransition={{ bounceStiffness: 420, bounceDamping: 32 }}
         style={{
           x: dragX,
           backgroundColor: checkingOff ? 'var(--md-primary-container)' : undefined,

@@ -38,7 +38,7 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
   circlePlan,
   smartOffsetPlan,
   currency,
-  themeId = 'electric-sage',
+  themeId = 'monochrome-ink',
   mode = 'dark',
   onClose,
   onApplyCircleRewrite,

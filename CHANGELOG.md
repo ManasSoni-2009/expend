@@ -2,6 +2,14 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.7] — 2026-12-17
+
+### Liquid Navbar Highlight, Interruptible Motion & Monochrome Ink Default
+- **Eased Liquid Navbar Highlight Pill (`FloatingDock`):** Replaced the single linear progress box with dual-spring leading/trailing droplet kinematics (`SPRING_LIQUID_LEAD` + `SPRING_LIQUID_TRAIL`) that smoothly elongate horizontally (`lag <= 0.48x` slot width), pinch vertically (`scaleY`), morph corner radii dynamically on travel/drag, and expand tactilely on press (`SPRING_PRESS`).
+- **App-Wide Interruptible Physics (`motion.ts`, `App.tsx`, `SegmentedPill`, `MotionSheet`, `OnboardingOverlay`, `HomeView`, `SwipeToSettleRow`):** Replaced fixed-duration tweens (`TAB_GLIDE_TRANSITION`, `SCRIM_TRANSITION`, dock press tweens), blocking `AnimatePresence mode="wait"` waits in `OnboardingOverlay`, and non-interruptible keyframe arrays (`[1, 1.16, 1]`, `[0.94, 1.04, 1]`) with velocity-conserving springs. Anchored `MotionSheet` re-grabs cleanly to live `dragY.get()` mid-bounce and cleaned up `SwipeToSettleRow` timers on unmount.
+- **Monochrome Ink Default & Visual Polish:** Switched fresh app defaults (`defaults.ts`, `:root` CSS variables before hydration, receipt image fallbacks) to **Monochrome Ink** (`monochrome-ink`), improved `.dock-active-pill` specular contrast on Dark/Light Ink, added hairline rings to theme swatches so Ink’s chalk half stays crisp in Light mode, and made `TopBar`’s theme status dot contrast-aware (`--md-primary`).
+- Bumped release version to `v1.1.7` (`versionCode = 9`).
+
 ## [v1.1.6] — 2026-12-15
 
 ### Minimal Theme-Matched Receipt Cards
