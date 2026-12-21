@@ -5,13 +5,33 @@ import type {
   ThemeId,
   ThemeMode,
 } from '../types/ledger';
-import { getThemeTokens, type PaletteTokens } from '../design/tokens';
+import {
+  getFriendAvatarStyle,
+  getThemeTokens,
+  type PaletteTokens,
+} from '../design/tokens';
 import { formatCurrency } from './currency';
 import { formatRelativeDateLabel, getOpenCycleItems } from './ledger';
 
 export interface ReceiptThemeOptions {
   themeId?: ThemeId;
   mode?: ThemeMode;
+}
+
+/**
+ * Ensures web fonts finish loading before Canvas text measurement,
+ * capped with a short timeout so offline shares never stall.
+ */
+export async function ensureReceiptFonts(): Promise<void> {
+  if (typeof document === 'undefined' || !('fonts' in document)) return;
+  try {
+    await Promise.race([
+      document.fonts.ready,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 350)),
+    ]);
+  } catch {
+    // Proceed with fallback system fonts safely
+  }
 }
 
 function resolveReceiptTheme(options?: ReceiptThemeOptions): {
@@ -56,8 +76,8 @@ function drawExpendEmblem(
   mode: ThemeMode,
 ): void {
   ctx.save();
-  drawRoundedRect(ctx, x, y, size, size, size * 0.3);
-  ctx.fillStyle = mode === 'dark' ? tokens.surfaceContainerHigh : tokens.onSurface;
+  drawRoundedRect(ctx, x, y, size, size, size * 0.31);
+  ctx.fillStyle = mode === 'dark' ? tokens.surfaceContainerHigh : '#0B0F0C';
   ctx.fill();
 
   const scale = size / 512;
@@ -66,7 +86,7 @@ function drawExpendEmblem(
 
   ctx.beginPath();
   ctx.arc(256, 256, 206, 0, Math.PI * 2);
-  ctx.fillStyle = mode === 'dark' ? tokens.primaryContainer : tokens.surfaceContainerHigh;
+  ctx.fillStyle = mode === 'dark' ? tokens.primaryContainer : '#142118';
   ctx.fill();
 
   // Upper themed arch + horizontal bridge
@@ -79,7 +99,7 @@ function drawExpendEmblem(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.lineWidth = 62;
-  ctx.strokeStyle = mode === 'dark' ? tokens.primary : '#FFFFFF';
+  ctx.strokeStyle = mode === 'dark' ? tokens.primary : '#B8F296';
   ctx.stroke();
 
   // Lower accent crescent
@@ -89,9 +109,59 @@ function drawExpendEmblem(
   ctx.bezierCurveTo(306, 392, 338, 376, 358, 352);
   ctx.lineCap = 'round';
   ctx.lineWidth = 62;
-  ctx.strokeStyle = mode === 'dark' ? tokens.collectFg : tokens.primaryContainer;
+  ctx.strokeStyle = mode === 'dark' ? tokens.collectFg : '#6CE4AF';
   ctx.stroke();
 
+  ctx.restore();
+}
+
+function drawMonogramCircle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  initial: string,
+  bg: string,
+  fg: string,
+  fontPx: number,
+  ringColor?: string,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  if (ringColor) {
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = fg;
+  ctx.font = `700 ${fontPx}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText(initial, cx, cy + 1);
+  ctx.restore();
+}
+
+function drawHairline(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  x2: number,
+  y: number,
+  color: string,
+  dashed = false,
+): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  if (dashed) {
+    ctx.setLineDash([4, 5]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -109,32 +179,78 @@ function truncateText(
 }
 
 /**
- * Draws currency right-aligned with a smaller, optically muted currency glyph.
+ * Draws currency right-aligned with a smaller, optically muted currency glyph
+ * (and optional leading sign `+` or `−`).
  */
 function drawCoupledAmountRight(
   ctx: CanvasRenderingContext2D,
+  sign: '' | '+' | '−',
   currency: CurrencySymbol,
   numericStr: string,
   rightX: number,
   baselineY: number,
   color: string,
   fontSize: number,
+  weight = 800,
 ): void {
   ctx.save();
   ctx.textAlign = 'right';
   ctx.fillStyle = color;
-  ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.font = `${weight} ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
   ctx.fillText(numericStr, rightX, baselineY);
   const digitsW = ctx.measureText(numericStr).width;
 
-  ctx.globalAlpha = 0.58;
-  ctx.font = `600 ${Math.round(fontSize * 0.58)}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText(currency, rightX - digitsW - 4, baselineY - Math.round(fontSize * 0.14));
+  const symSize = Math.round(fontSize * 0.54);
+  const symY = baselineY - Math.round(fontSize * 0.16);
+  ctx.globalAlpha = 0.54;
+  ctx.font = `600 ${symSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText(currency, rightX - digitsW - 3, symY);
+  const symW = ctx.measureText(currency).width;
+
+  if (sign) {
+    ctx.globalAlpha = 0.85;
+    ctx.font = `700 ${Math.round(fontSize * 0.72)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillText(sign, rightX - digitsW - symW - 4, baselineY - Math.round(fontSize * 0.08));
+  }
   ctx.restore();
 }
 
+function splitFormattedCurrency(
+  amount: number,
+  currency: CurrencySymbol,
+): string {
+  const formatted = formatCurrency(Math.abs(amount), currency);
+  return formatted.startsWith(currency) ? formatted.slice(currency.length) : formatted;
+}
+
+function formatReceiptDate(): string {
+  return new Date().toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function getReceiptChrome(tokens: PaletteTokens, mode: ThemeMode) {
+  return {
+    hairline:
+      mode === 'dark' ? 'rgba(255, 255, 255, 0.075)' : 'rgba(17, 17, 20, 0.075)',
+    perfLine:
+      mode === 'dark' ? 'rgba(255, 255, 255, 0.13)' : 'rgba(17, 17, 20, 0.12)',
+    cardRim:
+      mode === 'dark' ? 'rgba(255, 255, 255, 0.085)' : 'rgba(17, 17, 20, 0.065)',
+    footerColor:
+      mode === 'dark' ? 'rgba(245, 245, 248, 0.42)' : 'rgba(17, 17, 20, 0.44)',
+    subtleText:
+      mode === 'dark' ? 'rgba(245, 245, 248, 0.56)' : 'rgba(17, 17, 20, 0.55)',
+    cardBg: mode === 'dark' ? tokens.surfaceContainer : '#FFFFFF',
+  };
+}
+
 /**
- * Renders a minimal, theme-matched matte M3 Expressive PNG breakdown receipt for a friend.
+ * Editorial Minimal v2 PNG receipt card for a 1-on-1 friend tab.
+ * Single clean matte ticket surface, dashed perforation rule, monogram avatar,
+ * optically coupled numerals, and full reconciliation math (including partial settlements).
  */
 export function renderFriendReceiptPngBase64(
   ledger: FriendLedger,
@@ -145,36 +261,59 @@ export function renderFriendReceiptPngBase64(
 
   try {
     const { mode, tokens } = resolveReceiptTheme(theme);
-    const hairline =
-      mode === 'dark' ? 'rgba(255, 255, 255, 0.065)' : 'rgba(17, 17, 20, 0.07)';
-    const cardRim =
-      mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 17, 20, 0.06)';
-    const heroBg =
-      mode === 'dark' ? tokens.surfaceContainerHigh : tokens.surfaceContainerLow;
-    const footerColor =
-      mode === 'dark' ? 'rgba(245, 245, 248, 0.36)' : 'rgba(17, 17, 20, 0.38)';
-
+    const chrome = getReceiptChrome(tokens, mode);
     const allItems = getOpenCycleItems(ledger);
-    const items = allItems.slice(-8);
+    const items = allItems.slice(-10);
     const extraCount = Math.max(0, allItems.length - items.length);
     const { friend, netBalance, simplification } = ledger;
-    const hasOffsetStrip =
-      Math.abs(netBalance) >= 0.01 &&
-      (simplification.mutualOffset > 0 || simplification.netSettledInCycle !== 0);
+    const hasSettled = Math.abs(simplification.netSettledInCycle) >= 0.01;
+    const hasReconciliation =
+      simplification.mutualOffset > 0 || hasSettled;
 
-    const width = 680;
+    const reconLines: Array<{ label: string; sign: '' | '+' | '−'; amount: number; color: string }> = [];
+    if (hasReconciliation) {
+      if (simplification.grossOwedToMe > 0) {
+        reconLines.push({
+          label: 'Owed to you',
+          sign: '+',
+          amount: simplification.grossOwedToMe,
+          color: tokens.collectFg,
+        });
+      }
+      if (simplification.grossIOwe > 0) {
+        reconLines.push({
+          label: `You owe ${friend.name}`,
+          sign: '−',
+          amount: simplification.grossIOwe,
+          color: tokens.oweFg,
+        });
+      }
+      if (hasSettled) {
+        const sPos = simplification.netSettledInCycle > 0;
+        reconLines.push({
+          label: 'Recorded settlements',
+          sign: sPos ? '+' : '−',
+          amount: Math.abs(simplification.netSettledInCycle),
+          color: tokens.onSurface,
+        });
+      }
+    }
+
+    const width = 640;
     const scale = 2;
-    const cardMargin = 20;
+    const outerPad = 18;
     const padX = 48;
-    const topBarH = 82;
-    const heroBoxH = 104;
-    const rowH = 52;
+    const topBarH = 74;
+    const heroH = 112;
+    const perfGap = 36;
+    const rowH = 58;
     const rowsBlockH =
-      (items.length > 0 ? items.length * rowH : 54) + (extraCount > 0 ? 30 : 0);
-    const offsetStripH = hasOffsetStrip ? 56 : 0;
-    const footerH = 44;
+      (items.length > 0 ? items.length * rowH : 62) + (extraCount > 0 ? 32 : 0);
+    const reconBlockH =
+      reconLines.length > 0 ? 28 + reconLines.length * 28 + 42 : 0;
+    const footerH = 62;
     const height =
-      cardMargin + topBarH + heroBoxH + 22 + rowsBlockH + offsetStripH + footerH + cardMargin;
+      outerPad + topBarH + heroH + perfGap + rowsBlockH + reconBlockH + footerH + outerPad;
 
     const canvas = document.createElement('canvas');
     canvas.width = width * scale;
@@ -184,124 +323,120 @@ export function renderFriendReceiptPngBase64(
 
     ctx.scale(scale, scale);
 
-    // Theme surface backdrop
+    // Quiet tonal outer backdrop
     ctx.fillStyle = tokens.surfaceDim;
     ctx.fillRect(0, 0, width, height);
 
-    // Crisp matte receipt card
+    // Single elevated matte editorial card
     drawRoundedRect(
       ctx,
-      cardMargin,
-      cardMargin,
-      width - cardMargin * 2,
-      height - cardMargin * 2,
-      28,
+      outerPad,
+      outerPad,
+      width - outerPad * 2,
+      height - outerPad * 2,
+      30,
     );
-    ctx.fillStyle = tokens.surfaceContainer;
+    ctx.fillStyle = chrome.cardBg;
     ctx.fill();
-    ctx.strokeStyle = cardRim;
+    ctx.strokeStyle = chrome.cardRim;
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // 1. Minimal Top Brand Bar
-    const topY = cardMargin + 26;
-    drawExpendEmblem(ctx, padX, topY, 30, tokens, mode);
-
+    // 1. Brand Bar
+    const topY = outerPad + 24;
+    drawExpendEmblem(ctx, padX, topY, 26, tokens, mode);
     ctx.textAlign = 'left';
     ctx.fillStyle = tokens.onSurface;
-    ctx.font = '800 17px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('expend', padX + 40, topY + 21);
+    ctx.font = '800 16px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('expend', padX + 36, topY + 18.5);
 
-    const shortDate = new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-    });
     ctx.textAlign = 'right';
-    ctx.fillStyle = tokens.onSurfaceVariant;
-    ctx.font = '500 12.5px "Inter", system-ui, sans-serif';
-    ctx.fillText(shortDate, width - padX, topY + 20);
+    ctx.fillStyle = chrome.subtleText;
+    ctx.font = '500 12px "Inter", system-ui, sans-serif';
+    ctx.fillText(formatReceiptDate(), width - padX, topY + 17.5);
 
-    // 2. Concise Hero Net Block
-    const heroY = cardMargin + topBarH;
-    drawRoundedRect(ctx, padX, heroY, width - padX * 2, heroBoxH, 22);
-    ctx.fillStyle = heroBg;
-    ctx.fill();
-
+    // 2. Open Editorial Hero Summary (no heavy nested inner card)
+    const heroY = outerPad + topBarH;
+    const avatarStyle = getFriendAvatarStyle(friend.colorToken, mode);
     const isSettled = Math.abs(netBalance) < 0.005;
     const isCollect = netBalance > 0;
     const accentFg = isSettled
-      ? tokens.onSurfaceVariant
+      ? tokens.onSurface
       : isCollect
         ? tokens.collectFg
         : tokens.oweFg;
 
-    ctx.textAlign = 'left';
-    ctx.fillStyle = tokens.onSurfaceVariant;
-    ctx.font = '500 13px "Inter", system-ui, sans-serif';
-    ctx.fillText(
-      truncateText(
-        ctx,
-        `Tab with ${friend.name} · ${allItems.length} ${allItems.length === 1 ? 'entry' : 'entries'}`,
-        width - padX * 2 - 190,
-      ),
-      padX + 22,
-      heroY + 34,
+    drawMonogramCircle(
+      ctx,
+      padX + 20,
+      heroY + 46,
+      20,
+      (friend.name.charAt(0) || 'F').toUpperCase(),
+      avatarStyle.background,
+      avatarStyle.color,
+      17,
     );
 
-    const statusLine = isSettled
-      ? `All square with ${friend.name}`
+    const statusEyebrow = `${allItems.length} ${allItems.length === 1 ? 'entry' : 'entries'} in cycle`;
+    const statusHeadline = isSettled
+      ? `All square`
       : isCollect
         ? `${friend.name} owes you`
         : `You owe ${friend.name}`;
 
-    ctx.fillStyle = isSettled ? tokens.onSurface : accentFg;
-    ctx.font = '700 21px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = chrome.subtleText;
+    ctx.font = '500 12.5px "Inter", system-ui, sans-serif';
     ctx.fillText(
-      truncateText(ctx, statusLine, width - padX * 2 - 200),
-      padX + 22,
-      heroY + 72,
+      truncateText(ctx, statusEyebrow, width - padX * 2 - 230),
+      padX + 54,
+      heroY + 34,
     );
 
-    const formattedHero = formatCurrency(Math.abs(netBalance), currency);
-    const numericHero = formattedHero.startsWith(currency)
-      ? formattedHero.slice(currency.length)
-      : formattedHero;
+    ctx.fillStyle = tokens.onSurface;
+    ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(
+      truncateText(ctx, statusHeadline, width - padX * 2 - 230),
+      padX + 54,
+      heroY + 62,
+    );
+
     drawCoupledAmountRight(
       ctx,
+      '',
       currency,
-      numericHero,
-      width - padX - 22,
-      heroY + 70,
-      isSettled ? tokens.onSurface : accentFg,
-      38,
+      splitFormattedCurrency(netBalance, currency),
+      width - padX,
+      heroY + 62,
+      accentFg,
+      42,
+      800,
     );
 
-    // 3. Concise Itemized Rows (razor hairlines only)
-    let y = heroY + heroBoxH + 22;
+    // Subtle receipt notch + dashed perforation divider
+    const perfY = heroY + heroH;
+    drawHairline(ctx, padX, width - padX, perfY, chrome.perfLine, true);
+
+    // 3. Generous Itemized Ledger Lines
+    let y = perfY + perfGap;
 
     if (items.length === 0) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = tokens.onSurfaceVariant;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = chrome.subtleText;
       ctx.font = '500 14px "Inter", system-ui, sans-serif';
-      ctx.fillText('No pending items in this cycle.', padX + 4, y + 26);
-      y += 54;
+      ctx.fillText('All settled — no open entries.', width / 2, y + 26);
+      y += 62;
     } else {
       items.forEach((item, idx) => {
         if (idx > 0) {
-          ctx.strokeStyle = hairline;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(padX + 4, y);
-          ctx.lineTo(width - padX - 4, y);
-          ctx.stroke();
+          drawHairline(ctx, padX, width - padX, y, chrome.hairline, false);
         }
 
         const signedPositive = item.delta >= 0;
-        const amtText = `${signedPositive ? '+' : '−'}${formatCurrency(Math.abs(item.delta), currency)}`;
         const when = formatRelativeDateLabel(item.dateISO);
         const who =
           item.kind === 'settlement'
-            ? 'Settled'
+            ? 'Settlement'
             : item.expenseType === 'friend_paid'
               ? `${friend.name} paid`
               : 'You paid';
@@ -309,55 +444,90 @@ export function renderFriendReceiptPngBase64(
         ctx.textAlign = 'left';
         ctx.fillStyle = tokens.onSurface;
         ctx.font = '600 15px "Inter", system-ui, sans-serif';
-        ctx.fillText(truncateText(ctx, item.title, width - padX * 2 - 135), padX + 4, y + 22);
+        ctx.fillText(truncateText(ctx, item.title, width - padX * 2 - 140), padX, y + 24);
 
-        ctx.fillStyle = tokens.onSurfaceVariant;
+        ctx.fillStyle = chrome.subtleText;
         ctx.font = '500 12px "Inter", system-ui, sans-serif';
-        ctx.fillText(`${when} · ${who}`, padX + 4, y + 40);
+        ctx.fillText(`${when} · ${who}`, padX, y + 43);
 
-        ctx.textAlign = 'right';
-        ctx.fillStyle = signedPositive ? tokens.collectFg : tokens.oweFg;
-        ctx.font = '700 15.5px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillText(amtText, width - padX - 4, y + 31);
+        drawCoupledAmountRight(
+          ctx,
+          signedPositive ? '+' : '−',
+          currency,
+          splitFormattedCurrency(item.delta, currency),
+          width - padX,
+          y + 34,
+          signedPositive ? tokens.collectFg : tokens.oweFg,
+          16.5,
+          700,
+        );
 
         y += rowH;
       });
 
       if (extraCount > 0) {
         ctx.textAlign = 'left';
-        ctx.fillStyle = tokens.onSurfaceVariant;
+        ctx.fillStyle = chrome.subtleText;
         ctx.font = '500 12px "Inter", system-ui, sans-serif';
-        ctx.fillText(`+${extraCount} earlier entries included in net`, padX + 4, y + 18);
-        y += 30;
+        ctx.fillText(`+${extraCount} earlier ${extraCount === 1 ? 'entry' : 'entries'} included in net balance`, padX, y + 18);
+        y += 32;
       }
     }
 
-    // 4. Compact One-Line Offset Formula (only if mutual / partial math exists)
-    if (hasOffsetStrip) {
-      y += 8;
-      drawRoundedRect(ctx, padX, y, width - padX * 2, 40, 14);
-      ctx.fillStyle = heroBg;
-      ctx.fill();
+    // 4. Complete Reconciliation Breakdown (mutual offsets + partial settlements)
+    if (reconLines.length > 0) {
+      y += 10;
+      drawHairline(ctx, padX, width - padX, y, chrome.hairline, false);
+      y += 22;
 
-      const mathSummary =
-        simplification.netSettledInCycle !== 0
-          ? `After partial · Net ${formatCurrency(Math.abs(netBalance), currency)}`
-          : `+${formatCurrency(simplification.grossOwedToMe, currency)} owed  ·  −${formatCurrency(simplification.grossIOwe, currency)} you owe  =  ${formatCurrency(Math.abs(netBalance), currency)} net`;
+      for (const line of reconLines) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = chrome.subtleText;
+        ctx.font = '500 12.5px "Inter", system-ui, sans-serif';
+        ctx.fillText(line.label, padX, y + 6);
 
-      ctx.textAlign = 'center';
-      ctx.fillStyle = tokens.onSurfaceVariant;
-      ctx.font = '600 12.5px "Inter", system-ui, sans-serif';
-      ctx.fillText(truncateText(ctx, mathSummary, width - padX * 2 - 24), width / 2, y + 25);
+        drawCoupledAmountRight(
+          ctx,
+          line.sign,
+          currency,
+          splitFormattedCurrency(line.amount, currency),
+          width - padX,
+          y + 6,
+          line.color,
+          13.5,
+          600,
+        );
+        y += 28;
+      }
 
-      y += 48;
+      drawHairline(ctx, padX, width - padX, y - 4, chrome.hairline, false);
+      y += 22;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = tokens.onSurface;
+      ctx.font = '700 13.5px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText('Net balance', padX, y);
+      drawCoupledAmountRight(
+        ctx,
+        '',
+        currency,
+        splitFormattedCurrency(netBalance, currency),
+        width - padX,
+        y + 1,
+        accentFg,
+        16,
+        800,
+      );
+      y += 14;
     }
 
-    // 5. Minimal Brand Sign-off
-    y += 22;
+    // 5. Quiet Editorial Sign-off Footer
+    const footerLineY = height - outerPad - 42;
+    drawHairline(ctx, padX, width - padX, footerLineY, chrome.hairline, false);
+
     ctx.textAlign = 'center';
-    ctx.fillStyle = footerColor;
+    ctx.fillStyle = chrome.footerColor;
     ctx.font = '500 11.5px "Inter", system-ui, sans-serif';
-    ctx.fillText('expend · Personal spend & friend tabs', width / 2, y);
+    ctx.fillText('expend · Personal spend & friend tabs', width / 2, footerLineY + 25);
 
     const dataUrl = canvas.toDataURL('image/png');
     return dataUrl && dataUrl.startsWith('data:image/png;base64,') ? dataUrl : null;
@@ -367,7 +537,7 @@ export function renderFriendReceiptPngBase64(
 }
 
 /**
- * Renders a minimal, theme-matched PNG receipt card for Group Simplification transfers.
+ * Editorial Minimal v2 PNG receipt card for Group Settle-Up simplification transfers.
  */
 export function renderCircleReceiptPngBase64(
   plan: CircleSimplificationPlan,
@@ -378,26 +548,26 @@ export function renderCircleReceiptPngBase64(
 
   try {
     const { mode, tokens } = resolveReceiptTheme(theme);
-    const hairline =
-      mode === 'dark' ? 'rgba(255, 255, 255, 0.065)' : 'rgba(17, 17, 20, 0.07)';
-    const cardRim =
-      mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 17, 20, 0.06)';
-    const heroBg =
-      mode === 'dark' ? tokens.surfaceContainerHigh : tokens.surfaceContainerLow;
-    const footerColor =
-      mode === 'dark' ? 'rgba(245, 245, 248, 0.36)' : 'rgba(17, 17, 20, 0.38)';
-
+    const chrome = getReceiptChrome(tokens, mode);
     const transfers = plan.simplifiedTransfers.slice(0, 10);
-    const width = 680;
+    const extraTransfers = Math.max(0, plan.simplifiedTransfers.length - transfers.length);
+    const colorMap = new Map<string, string>();
+    for (const pos of plan.netPositions) {
+      if (pos.colorToken) colorMap.set(pos.id, pos.colorToken);
+    }
+
+    const width = 640;
     const scale = 2;
-    const cardMargin = 20;
+    const outerPad = 18;
     const padX = 48;
-    const topBarH = 82;
-    const heroBoxH = 92;
-    const rowH = 54;
-    const rowsBlockH = Math.max(1, transfers.length) * rowH;
-    const footerH = 44;
-    const height = cardMargin + topBarH + heroBoxH + 22 + rowsBlockH + footerH + cardMargin;
+    const topBarH = 74;
+    const heroH = 98;
+    const perfGap = 32;
+    const rowH = 62;
+    const rowsBlockH = Math.max(1, transfers.length) * rowH + (extraTransfers > 0 ? 30 : 0);
+    const footerH = 62;
+    const height =
+      outerPad + topBarH + heroH + perfGap + rowsBlockH + footerH + outerPad;
 
     const canvas = document.createElement('canvas');
     canvas.width = width * scale;
@@ -410,108 +580,156 @@ export function renderCircleReceiptPngBase64(
     ctx.fillStyle = tokens.surfaceDim;
     ctx.fillRect(0, 0, width, height);
 
+    // Single elevated matte editorial card
     drawRoundedRect(
       ctx,
-      cardMargin,
-      cardMargin,
-      width - cardMargin * 2,
-      height - cardMargin * 2,
-      28,
+      outerPad,
+      outerPad,
+      width - outerPad * 2,
+      height - outerPad * 2,
+      30,
     );
-    ctx.fillStyle = tokens.surfaceContainer;
+    ctx.fillStyle = chrome.cardBg;
     ctx.fill();
-    ctx.strokeStyle = cardRim;
+    ctx.strokeStyle = chrome.cardRim;
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // 1. Minimal Top Brand Bar
-    const topY = cardMargin + 26;
-    drawExpendEmblem(ctx, padX, topY, 30, tokens, mode);
-
+    // 1. Brand Bar
+    const topY = outerPad + 24;
+    drawExpendEmblem(ctx, padX, topY, 26, tokens, mode);
     ctx.textAlign = 'left';
     ctx.fillStyle = tokens.onSurface;
-    ctx.font = '800 17px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('expend', padX + 40, topY + 21);
+    ctx.font = '800 16px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('expend', padX + 36, topY + 18.5);
 
-    const shortDate = new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-    });
     ctx.textAlign = 'right';
-    ctx.fillStyle = tokens.onSurfaceVariant;
-    ctx.font = '500 12.5px "Inter", system-ui, sans-serif';
-    ctx.fillText(shortDate, width - padX, topY + 20);
+    ctx.fillStyle = chrome.subtleText;
+    ctx.font = '500 12px "Inter", system-ui, sans-serif';
+    ctx.fillText(formatReceiptDate(), width - padX, topY + 17.5);
 
-    // 2. Concise Group Hero Summary
-    const heroY = cardMargin + topBarH;
-    drawRoundedRect(ctx, padX, heroY, width - padX * 2, heroBoxH, 22);
-    ctx.fillStyle = heroBg;
-    ctx.fill();
-
+    // 2. Open Group Hero Summary
+    const heroY = outerPad + topBarH;
     ctx.textAlign = 'left';
-    ctx.fillStyle = tokens.onSurfaceVariant;
-    ctx.font = '500 13px "Inter", system-ui, sans-serif';
-    ctx.fillText('Group settle-up', padX + 22, heroY + 32);
+    ctx.fillStyle = chrome.subtleText;
+    ctx.font = '500 12.5px "Inter", system-ui, sans-serif';
+    ctx.fillText('Group settle-up', padX, heroY + 26);
 
     ctx.fillStyle = tokens.onSurface;
-    ctx.font = '800 24px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = '800 26px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(
       plan.paymentsSaved > 0
-        ? `${plan.transfersBefore} tabs → ${plan.transfersAfter} payments`
+        ? `${plan.transfersBefore} tabs → ${plan.transfersAfter} ${plan.transfersAfter === 1 ? 'payment' : 'payments'}`
         : `${plan.transfersAfter} direct ${plan.transfersAfter === 1 ? 'payment' : 'payments'}`,
-      padX + 22,
-      heroY + 66,
+      padX,
+      heroY + 60,
     );
 
     if (plan.paymentsSaved > 0) {
       const badgeLabel = `Saves ${plan.paymentsSaved}`;
-      ctx.font = '700 12.5px "Inter", system-ui, sans-serif';
+      ctx.font = '700 12px "Inter", system-ui, sans-serif';
       const badgeW = ctx.measureText(badgeLabel).width + 24;
-      drawRoundedRect(ctx, width - padX - 22 - badgeW, heroY + 32, badgeW, 30, 15);
+      drawRoundedRect(ctx, width - padX - badgeW, heroY + 34, badgeW, 30, 15);
       ctx.fillStyle = tokens.primaryContainer;
       ctx.fill();
       ctx.textAlign = 'center';
       ctx.fillStyle = tokens.onPrimaryContainer;
-      ctx.fillText(badgeLabel, width - padX - 22 - badgeW / 2, heroY + 51);
+      ctx.fillText(badgeLabel, width - padX - badgeW / 2, heroY + 53);
     }
 
-    // 3. Concise Transfers List
-    let y = heroY + heroBoxH + 22;
-    transfers.forEach((tr, idx) => {
-      if (idx > 0) {
-        ctx.strokeStyle = hairline;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(padX + 4, y);
-        ctx.lineTo(width - padX - 4, y);
-        ctx.stroke();
+    // Dashed perforation rule
+    const perfY = heroY + heroH;
+    drawHairline(ctx, padX, width - padX, perfY, chrome.perfLine, true);
+
+    // 3. Transfers List with Paired Monograms & Semantic Involvement Color
+    let y = perfY + perfGap;
+    if (transfers.length === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = chrome.subtleText;
+      ctx.font = '500 14px "Inter", system-ui, sans-serif';
+      ctx.fillText('Everyone is square.', width / 2, y + 28);
+    } else {
+      transfers.forEach((tr, idx) => {
+        if (idx > 0) {
+          drawHairline(ctx, padX, width - padX, y, chrome.hairline, false);
+        }
+
+        const fromBg =
+          tr.fromId === 'me'
+            ? tokens.primaryContainer
+            : getFriendAvatarStyle(colorMap.get(tr.fromId) ?? 'slate', mode).background;
+        const fromFg =
+          tr.fromId === 'me'
+            ? tokens.onPrimaryContainer
+            : getFriendAvatarStyle(colorMap.get(tr.fromId) ?? 'slate', mode).color;
+        const toBg =
+          tr.toId === 'me'
+            ? tokens.primaryContainer
+            : getFriendAvatarStyle(colorMap.get(tr.toId) ?? 'slate', mode).background;
+        const toFg =
+          tr.toId === 'me'
+            ? tokens.onPrimaryContainer
+            : getFriendAvatarStyle(colorMap.get(tr.toId) ?? 'slate', mode).color;
+
+        const fromInit = tr.fromId === 'me' ? 'Y' : (tr.fromName.charAt(0) || '?').toUpperCase();
+        const toInit = tr.toId === 'me' ? 'Y' : (tr.toName.charAt(0) || '?').toUpperCase();
+
+        drawMonogramCircle(ctx, padX + 14, y + 31, 14, fromInit, fromBg, fromFg, 12);
+        drawMonogramCircle(ctx, padX + 34, y + 31, 14, toInit, toBg, toFg, 12, chrome.cardBg);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = tokens.onSurface;
+        ctx.font = '700 15px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText(
+          truncateText(ctx, `${tr.fromName}  →  ${tr.toName}`, width - padX * 2 - 190),
+          padX + 60,
+          y + 25,
+        );
+
+        ctx.fillStyle = chrome.subtleText;
+        ctx.font = '500 12px "Inter", system-ui, sans-serif';
+        ctx.fillText(
+          truncateText(ctx, tr.explanation, width - padX * 2 - 190),
+          padX + 60,
+          y + 44,
+        );
+
+        const amtColor = tr.involvesMe
+          ? tr.toId === 'me'
+            ? tokens.collectFg
+            : tokens.oweFg
+          : tokens.onSurface;
+
+        drawCoupledAmountRight(
+          ctx,
+          '',
+          currency,
+          splitFormattedCurrency(tr.amount, currency),
+          width - padX,
+          y + 36,
+          amtColor,
+          18,
+          800,
+        );
+
+        y += rowH;
+      });
+
+      if (extraTransfers > 0) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = chrome.subtleText;
+        ctx.font = '500 12px "Inter", system-ui, sans-serif';
+        ctx.fillText(`+${extraTransfers} additional transfers in full plan`, padX, y + 18);
       }
+    }
 
-      ctx.textAlign = 'left';
-      ctx.fillStyle = tokens.onSurface;
-      ctx.font = '700 15.5px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(
-        truncateText(ctx, `${tr.fromName}  →  ${tr.toName}`, width - padX * 2 - 120),
-        padX + 4,
-        y + 23,
-      );
-
-      ctx.fillStyle = tokens.onSurfaceVariant;
-      ctx.font = '500 12px "Inter", system-ui, sans-serif';
-      ctx.fillText(truncateText(ctx, tr.explanation, width - padX * 2 - 120), padX + 4, y + 41);
-
-      ctx.textAlign = 'right';
-      ctx.fillStyle = tokens.collectFg;
-      ctx.font = '800 17px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(formatCurrency(tr.amount, currency), width - padX - 4, y + 32);
-      y += rowH;
-    });
-
-    y += 22;
+    // 4. Footer
+    const footerLineY = height - outerPad - 42;
+    drawHairline(ctx, padX, width - padX, footerLineY, chrome.hairline, false);
     ctx.textAlign = 'center';
-    ctx.fillStyle = footerColor;
+    ctx.fillStyle = chrome.footerColor;
     ctx.font = '500 11.5px "Inter", system-ui, sans-serif';
-    ctx.fillText('expend · Balances preserved cleanly', width / 2, y);
+    ctx.fillText('expend · Exact balances preserved', width / 2, footerLineY + 25);
 
     const dataUrl = canvas.toDataURL('image/png');
     return dataUrl && dataUrl.startsWith('data:image/png;base64,') ? dataUrl : null;

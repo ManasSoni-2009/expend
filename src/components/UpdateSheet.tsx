@@ -9,7 +9,7 @@ import {
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
-import { APP_BRAND } from '../config/release';
+import { APP_BRAND, openSafeExternalUrl } from '../config/release';
 import { SPRING_EXPRESSIVE, SPRING_SNAPPY } from '../design/motion';
 import { triggerHaptic } from '../design/haptics';
 import {
@@ -18,6 +18,7 @@ import {
   type ReleaseInfo,
   type UpdatePhase,
 } from '../engine/updater';
+import { ChangelogBlocks } from './ChangelogBlocks';
 import { MotionSheet } from './MotionSheet';
 
 interface UpdateSheetProps {
@@ -46,15 +47,6 @@ interface UpdateSheetProps {
   onInstallUpdate: () => void;
   onOpenReleasesPage: () => void;
   onRequestNotifyPermission: () => void;
-}
-
-function cleanChangelogLines(markdown: string): string[] {
-  if (!markdown.trim()) return [];
-  return markdown
-    .split('\n')
-    .map((line) => line.replace(/^[-*#>\s]+/, '').trim())
-    .filter(Boolean)
-    .slice(0, 8);
 }
 
 function formatCheckedTime(iso: string | null): string {
@@ -91,7 +83,7 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
 }) => {
   const isBusy = phase === 'checking' || phase === 'downloading' || phase === 'installing';
   const hasUpdate = isReleaseNewerThan(release, appDetails.versionName);
-  const changelog = release ? cleanChangelogLines(release.body) : [];
+  const hasChangelog = Boolean(release?.body && release.body.trim().length > 0);
   const sizeStr = release ? formatReleaseBytes(release.apkSizeBytes) : '';
 
   return (
@@ -122,7 +114,7 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                     }}
                     disabled={!appDetails.githubRepo}
                     aria-label="Open GitHub releases"
-                    className="w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0 disabled:opacity-35"
+                    className="w-10 h-10 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0 disabled:opacity-45"
                   >
                     <ArrowUpRight className="w-4 h-4" />
                   </motion.button>
@@ -144,7 +136,7 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                       onClose();
                     }}
                     aria-label="Close updates"
-                    className="w-9 h-9 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
+                    className="w-10 h-10 rounded-full flex items-center justify-center matte-pill cursor-pointer shrink-0"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                       <path d="M18 6 6 18M6 6l12 12" />
@@ -251,22 +243,27 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                   </div>
                 </div>
 
-                {/* 2. Changelog Notes (if a release is loaded) */}
-                {changelog.length > 0 && (
+                {/* 2. Structured Changelog Notes (if a release is loaded) */}
+                {hasChangelog && release && (
                   <div className="space-y-2">
                     <div className="text-[13px] font-medium text-[var(--md-on-surface-variant)]">
-                      {hasUpdate ? `What’s new in ${release?.tagName}` : `Release notes (${release?.tagName})`}
+                      {hasUpdate ? `What’s new in ${release.tagName}` : `Release notes (${release.tagName})`}
                     </div>
-                    <div className="matte-well rounded-[20px] p-4 space-y-2">
-                      {changelog.map((line, i) => (
-                        <div key={i} className="flex items-start gap-2.5 text-[13px] text-[var(--md-on-surface)] leading-snug">
-                          <span
-                            className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0"
-                            style={{ backgroundColor: 'var(--md-primary)' }}
-                          />
-                          <span>{line}</span>
-                        </div>
-                      ))}
+                    <div className="matte-well rounded-[20px] p-4 space-y-3">
+                      <ChangelogBlocks markdown={release.body} maxInitialBlocks={12} />
+                      {release.htmlUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('click');
+                            openSafeExternalUrl(release.htmlUrl);
+                          }}
+                          className="min-h-[36px] px-2 -ml-2 rounded-full inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--md-primary)] cursor-pointer hover:opacity-85 transition-opacity"
+                        >
+                          <span>View release on GitHub</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -280,11 +277,13 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                   <div className="flex flex-col gap-[3px]">
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={autoCheckEnabled}
                       onClick={() => {
                         triggerHaptic('tick');
                         onToggleAutoCheck(!autoCheckEnabled);
                       }}
-                      className="matte-well rounded-t-[20px] rounded-b-[6px] px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
+                      className="matte-well rounded-t-[20px] rounded-b-[6px] min-h-[60px] px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <RefreshCw className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
@@ -292,13 +291,14 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                           <div className="text-[14px] font-medium text-[var(--md-on-surface)]">
                             Auto-check releases
                           </div>
-                          <div className="text-[11.5px] text-[var(--md-on-surface-variant)]">
+                          <div className="text-[12px] text-[var(--md-on-surface-variant)]">
                             Check GitHub releases periodically on launch
                           </div>
                         </div>
                       </div>
                       <span
-                        className="w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0"
+                        aria-hidden="true"
+                        className="w-11 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center shrink-0"
                         style={{
                           backgroundColor: autoCheckEnabled
                             ? 'var(--md-primary)'
@@ -306,11 +306,10 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                         }}
                       >
                         <motion.span
-                          layout
+                          animate={{ x: autoCheckEnabled ? 20 : 0 }}
                           transition={SPRING_SNAPPY}
                           className="w-5 h-5 rounded-full"
                           style={{
-                            marginLeft: autoCheckEnabled ? 'auto' : '0',
                             backgroundColor: autoCheckEnabled
                               ? 'var(--md-on-primary)'
                               : 'var(--md-on-surface-variant)',
@@ -321,6 +320,8 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
 
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={notificationsEnabled}
                       onClick={() => {
                         triggerHaptic('tick');
                         onToggleNotifications(!notificationsEnabled);
@@ -328,7 +329,7 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                           onRequestNotifyPermission();
                         }
                       }}
-                      className="matte-well rounded-t-[6px] rounded-b-[20px] px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
+                      className="matte-well rounded-t-[6px] rounded-b-[20px] min-h-[60px] px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <Bell className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
@@ -336,13 +337,14 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                           <div className="text-[14px] font-medium text-[var(--md-on-surface)]">
                             Release notifications
                           </div>
-                          <div className="text-[11.5px] text-[var(--md-on-surface-variant)]">
+                          <div className="text-[12px] text-[var(--md-on-surface-variant)]">
                             Alert in-app &amp; Android tray when updates drop
                           </div>
                         </div>
                       </div>
                       <span
-                        className="w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0"
+                        aria-hidden="true"
+                        className="w-11 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center shrink-0"
                         style={{
                           backgroundColor: notificationsEnabled
                             ? 'var(--md-primary)'
@@ -350,11 +352,10 @@ export const UpdateSheet: React.FC<UpdateSheetProps> = memo(({
                         }}
                       >
                         <motion.span
-                          layout
+                          animate={{ x: notificationsEnabled ? 20 : 0 }}
                           transition={SPRING_SNAPPY}
                           className="w-5 h-5 rounded-full"
                           style={{
-                            marginLeft: notificationsEnabled ? 'auto' : '0',
                             backgroundColor: notificationsEnabled
                               ? 'var(--md-on-primary)'
                               : 'var(--md-on-surface-variant)',

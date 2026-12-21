@@ -22,7 +22,11 @@ import { SPRING_SNAPPY } from '../design/motion';
 import { getFriendAvatarStyle, getGroupedCardRadiusClass } from '../design/tokens';
 import { formatCurrency } from '../engine/currency';
 import { buildWhatsAppSummaryNote, formatRelativeDateLabel } from '../engine/ledger';
-import { renderFriendReceiptPngBase64, shareReceiptWithImage } from '../engine/receiptImage';
+import {
+  ensureReceiptFonts,
+  renderFriendReceiptPngBase64,
+  shareReceiptWithImage,
+} from '../engine/receiptImage';
 import { AnimatedAmount } from './AnimatedAmount';
 import { MotionSheet } from './MotionSheet';
 import { triggerHaptic } from '../design/haptics';
@@ -58,6 +62,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
   const [partialOpen, setPartialOpen] = useState(false);
   const [partialInput, setPartialInput] = useState('');
   const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [breakdownExpanded, setBreakdownExpanded] = useState(false);
 
   useEffect(() => {
@@ -82,8 +87,10 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
   };
 
   const handleNativeShare = async () => {
-    if (!ledger) return;
+    if (!ledger || sharing) return;
+    setSharing(true);
     try {
+      await ensureReceiptFonts();
       const text = buildWhatsAppSummaryNote(ledger, currency);
       const pngBase64 = renderFriendReceiptPngBase64(ledger, currency, { themeId, mode });
       if (!pngBase64) {
@@ -107,6 +114,8 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
     } catch {
       triggerHaptic('reject');
       onShowInfo('Unable to open share sheet for receipt');
+    } finally {
+      setSharing(false);
     }
   };
 

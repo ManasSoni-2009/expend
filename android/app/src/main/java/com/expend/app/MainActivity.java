@@ -149,8 +149,8 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setDisplayZoomControls(false);
-        settings.setBuiltInZoomControls(false);
-        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(true);
+        settings.setSupportZoom(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
@@ -1457,6 +1457,18 @@ public class MainActivity extends Activity {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                 } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openMailto(String mailtoUrl) {
+            if (mailtoUrl == null || !mailtoUrl.startsWith("mailto:")) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse(mailtoUrl)));
+                } catch (Exception ignored) {
+                    Toast.makeText(MainActivity.this, "No email app found", Toast.LENGTH_SHORT).show();
                 }
             });
         }

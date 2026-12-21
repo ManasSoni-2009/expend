@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude Firebase/Google OAuth tokens from legacy Android Auto Backup (API < 31) -->
+    <exclude domain="sharedpref" path="expend_auth_prefs.xml" />
+</full-backup-content>

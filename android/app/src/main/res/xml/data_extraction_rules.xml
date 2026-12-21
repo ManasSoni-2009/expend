@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Never back up Firebase/Google OAuth session tokens into Android Auto Backup -->
+        <exclude domain="sharedpref" path="expend_auth_prefs.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <!-- Require clean re-authentication on a new device -->
+        <exclude domain="sharedpref" path="expend_auth_prefs.xml" />
+    </device-transfer>
+</data-extraction-rules>

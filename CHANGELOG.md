@@ -2,6 +2,16 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.8] — 2026-12-21
+
+### About Overhaul, Optional Rating & Feedback, Editorial Receipts v2 & Play Quality
+- **Preferences → About Overhaul (`SettingsSheet`, `ChangelogBlocks`, `changelog.ts`):** Renamed `App` to `About`, added a structured collapsible **What’s changed** viewer (shared with `UpdateSheet`, parsing section headings, bold lead-in highlights, and inline code chips with offline fallback notes), added **Star repo** and pre-filled **Issues & ideas** GitHub buttons, and added an inline **Privacy & data safety** disclosure.
+- **Optional Rating & Feedback (`FeedbackSheet`, `feedback.ts`):** Added a calm, zero-bloat 1–5 star rating sheet with sentiment labels, context-aware topic chips, optional note textarea, explicit opt-in app/device info switch, local persistence (`expend_feedback_v1`), and user-initiated GitHub Issue / Email (`mailto:`) / Copy actions (plus a single dismissible inline note on Pulse after 10+ expenses & 3+ days).
+- **Preferences & UpdateSheet Micro-Interaction Polish (`AccordionSection`):** Replaced snapping accordions with smooth CSS grid-row transitions, fixed the budget-edit accordion collapse bug, upgraded currency selection to a gliding `SegmentedPill`, added animated theme swatch halos/luminance-aware checkmarks, clear/Enter/`Saved` feedback on monthly cap, auto-disarming destructive confirmation, Cloud backup crossfades, and GPU `x`-transform `role="switch"` toggles in `UpdateSheet`.
+- **Editorial Minimal v2 Sharable Receipts (`receiptImage.ts`):** Redesigned **Friend Breakdown** and **Group Settle-Up** PNG receipts with a single elevated matte card, dashed receipt perforation rules, monogram avatars, `ensureReceiptFonts()` readiness, complete partial-settlement & offset reconciliation math, and neutral vs. semantic transfer colors.
+- **Play Store Best-App Guidelines Compliance:** Wrapped root app in `<MotionConfig reducedMotion="user">`, removed viewport `maximum-scale=1.0, user-scalable=no` and enabled pinch-zoom without ugly chrome in `MainActivity`, excluded `expend_auth_prefs.xml` from Android Auto Backup (`data_extraction_rules.xml` & `backup_rules.xml`), added `MotionSheet` focus restoration, added `openMailto` native handler, enlarged key touch targets, and published `docs/PRIVACY_POLICY.md`.
+- Bumped release version to `v1.1.8` (`versionCode = 10`).
+
 ## [v1.1.7] — 2026-12-17
 
 ### Liquid Navbar Highlight, Interruptible Motion & Monochrome Ink Default

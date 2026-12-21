@@ -1,11 +1,19 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { CheckCircle2, Download, RotateCcw, X } from 'lucide-react';
 import { useTabStore } from './hooks/useTabStore';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useBackHandler } from './hooks/useBackHandler';
 import { hasUserLedgerEntries } from './engine/firebaseGoogleSync';
+import {
+  dismissFeedbackPrompt,
+  ensureFirstSeenTimestamp,
+  isFeedbackPromptDismissed,
+  readSavedFeedback,
+  shouldShowMilestoneFeedbackNote,
+  type SavedFeedback,
+} from './engine/feedback';
 import { TopBar } from './components/TopBar';
 import { FloatingDock, type ActiveTab } from './components/FloatingDock';
 import { HomeView } from './components/HomeView';
@@ -16,6 +24,7 @@ import { FriendDrawer } from './components/FriendDrawer';
 import { SettingsSheet } from './components/SettingsSheet';
 import { CircleSimplifySheet } from './components/CircleSimplifySheet';
 import { UpdateSheet } from './components/UpdateSheet';
+import { FeedbackSheet } from './components/FeedbackSheet';
 import { OnboardingOverlay } from './components/OnboardingOverlay';
 import type { Expense, ExpenseType } from './types/ledger';
 import { SPRING_EXPRESSIVE, SPRING_SHEET, TAB_GLIDE_TRANSITION } from './design/motion';
@@ -81,6 +90,14 @@ export function App() {
   const [simplifyOpen, setSimplifyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [savedFeedback, setSavedFeedback] = useState<SavedFeedback | null>(() =>
+    readSavedFeedback(),
+  );
+  const [feedbackNoteDismissed, setFeedbackNoteDismissed] = useState<boolean>(() =>
+    isFeedbackPromptDismissed(),
+  );
+  const [firstSeenMs] = useState<number>(() => ensureFirstSeenTimestamp());
   const [onboardingOpen, setOnboardingOpen] = useState<boolean>(() => {
     try {
       const done = window.localStorage.getItem(ONBOARDING_DONE_KEY) === '1';
@@ -93,6 +110,17 @@ export function App() {
 
   const handleOpenUpdates = useCallback(() => setUpdatesOpen(true), []);
   const handleCloseUpdates = useCallback(() => setUpdatesOpen(false), []);
+  const handleOpenFeedback = useCallback(() => setFeedbackOpen(true), []);
+  const handleCloseFeedback = useCallback(() => setFeedbackOpen(false), []);
+  const handleFeedbackSaved = useCallback((saved: SavedFeedback) => {
+    setSavedFeedback(saved);
+    dismissFeedbackPrompt();
+    setFeedbackNoteDismissed(true);
+  }, []);
+  const handleDismissFeedbackNote = useCallback(() => {
+    dismissFeedbackPrompt();
+    setFeedbackNoteDismissed(true);
+  }, []);
   const handleCompleteOnboarding = useCallback(() => {
     setOnboardingOpen(false);
     try {
@@ -120,7 +148,24 @@ export function App() {
   });
 
   const anySheetOpen =
-    quickAddOpen || Boolean(activeFriendId) || simplifyOpen || settingsOpen || updatesOpen;
+    quickAddOpen ||
+    Boolean(activeFriendId) ||
+    simplifyOpen ||
+    settingsOpen ||
+    updatesOpen ||
+    feedbackOpen;
+
+  const showMilestoneFeedbackNote = useMemo(
+    () =>
+      !onboardingOpen &&
+      shouldShowMilestoneFeedbackNote({
+        expenseCount: state.expenses.length,
+        firstSeenMs,
+        dismissed: feedbackNoteDismissed,
+        alreadyRated: Boolean(savedFeedback),
+      }),
+    [onboardingOpen, state.expenses.length, firstSeenMs, feedbackNoteDismissed, savedFeedback],
+  );
 
   const activeFriendLedger = useMemo(
     () => friendLedgersData.ledgers.find((l) => l.friend.id === activeFriendId) ?? null,
@@ -132,6 +177,7 @@ export function App() {
     useMemo(
       () => [
         { active: updatesOpen, close: () => setUpdatesOpen(false) },
+        { active: feedbackOpen, close: () => setFeedbackOpen(false) },
         { active: settingsOpen, close: () => setSettingsOpen(false) },
         { active: simplifyOpen, close: () => setSimplifyOpen(false) },
         {
@@ -143,7 +189,7 @@ export function App() {
         },
         { active: Boolean(activeFriendId), close: () => setActiveFriendId(null) },
       ],
-      [updatesOpen, settingsOpen, simplifyOpen, activeFriendId, quickAddOpen],
+      [updatesOpen, feedbackOpen, settingsOpen, simplifyOpen, activeFriendId, quickAddOpen],
     ),
   );
 
@@ -206,6 +252,7 @@ export function App() {
   }, []);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div
       className="relative min-h-[100dvh] w-full flex justify-center selection:bg-[var(--md-primary-container)] bg-[var(--md-surface-dim)] overflow-x-clip"
       style={{ color: 'var(--md-on-surface)' }}
@@ -258,6 +305,9 @@ export function App() {
                   onEditExpense={openEditQuickAdd}
                   onOpenQuickHangout={openQuickHangout}
                   onViewAllLedger={handleViewAllLedger}
+                  showMilestoneFeedbackNote={showMilestoneFeedbackNote}
+                  onOpenFeedback={handleOpenFeedback}
+                  onDismissFeedbackNote={handleDismissFeedbackNote}
                 />
               </motion.div>
             )}
@@ -365,7 +415,7 @@ export function App() {
                   type="button"
                   onClick={updater.dismissBanner}
                   aria-label="Dismiss update notification"
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] cursor-pointer"
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -503,9 +553,16 @@ export function App() {
         onImportState={importAppState}
         onShowInfo={showInfoToast}
         appVersion={updater.appDetails.versionName}
+        appVersionCode={updater.appDetails.versionCode}
+        githubRepo={updater.appDetails.githubRepo}
+        isNativeAndroid={updater.appDetails.isNativeAndroid}
+        sdkInt={updater.appDetails.sdkInt}
         hasUpdateAvailable={updater.hasUpdate}
+        latestRelease={updater.release}
         latestReleaseTag={updater.release?.tagName ?? null}
+        savedFeedback={savedFeedback}
         onOpenUpdates={handleOpenUpdates}
+        onOpenFeedback={handleOpenFeedback}
         onReplayOnboarding={handleReplayOnboarding}
         cloudAccount={cloudSync.account}
         cloudStatus={cloudSync.status}
@@ -549,7 +606,22 @@ export function App() {
         onOpenReleasesPage={updater.openGitHubReleases}
         onRequestNotifyPermission={() => void updater.requestNotifyPermission()}
       />
+
+      <FeedbackSheet
+        open={feedbackOpen}
+        onClose={handleCloseFeedback}
+        appMeta={{
+          versionName: updater.appDetails.versionName,
+          versionCode: updater.appDetails.versionCode,
+          isNativeAndroid: updater.appDetails.isNativeAndroid,
+          sdkInt: updater.appDetails.sdkInt,
+          githubRepo: updater.appDetails.githubRepo,
+        }}
+        onFeedbackSaved={handleFeedbackSaved}
+        onShowInfo={showInfoToast}
+      />
     </div>
+    </MotionConfig>
   );
 }
 

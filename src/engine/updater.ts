@@ -163,6 +163,7 @@ export function getInstalledAppDetails(): {
   isNativeAndroid: boolean;
   canInstallPackages: boolean;
   notificationsAllowed: boolean;
+  sdkInt?: number;
 } {
   if (typeof window !== 'undefined' && window.ExpendNativeBridge?.getAppInfo) {
     try {
@@ -173,6 +174,7 @@ export function getInstalledAppDetails(): {
         githubRepo?: string;
         canInstallPackages?: boolean;
         notificationsAllowed?: boolean;
+        sdkInt?: number;
       };
       return {
         packageName: parsed.packageName || APP_BRAND.packageName,
@@ -182,6 +184,7 @@ export function getInstalledAppDetails(): {
         isNativeAndroid: true,
         canInstallPackages: Boolean(parsed.canInstallPackages),
         notificationsAllowed: Boolean(parsed.notificationsAllowed),
+        sdkInt: typeof parsed.sdkInt === 'number' ? parsed.sdkInt : undefined,
       };
     } catch {
       // Fallback below

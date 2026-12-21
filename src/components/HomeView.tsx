@@ -1,6 +1,6 @@
 import React, { memo, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Star, X } from 'lucide-react';
 import type { CurrencySymbol, Expense, Friend, FriendLedger, MonthlySummary } from '../types/ledger';
 import {
   SECTION_STAGGER_CONTAINER,
@@ -35,6 +35,9 @@ interface HomeViewProps {
   onEditExpense: (expense: Expense) => void;
   onOpenQuickHangout: () => void;
   onViewAllLedger: () => void;
+  showMilestoneFeedbackNote?: boolean;
+  onOpenFeedback?: () => void;
+  onDismissFeedbackNote?: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = memo(({
@@ -53,6 +56,9 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
   onEditExpense,
   onOpenQuickHangout,
   onViewAllLedger,
+  showMilestoneFeedbackNote = false,
+  onOpenFeedback,
+  onDismissFeedbackNote,
 }) => {
   const [filter, setFilter] = useState<ChecklistFilter>('to_pay');
   const [showMathPeek, setShowMathPeek] = useState(false);
@@ -556,6 +562,59 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
           </div>
         )}
       </motion.section>
+
+      {/* Optional One-Time Milestone Feedback Note (after 10+ expenses & 3+ days; never pops up) */}
+      <AnimatePresence>
+        {showMilestoneFeedbackNote && onOpenFeedback && onDismissFeedbackNote && (
+          <motion.section
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={SPRING_EXPRESSIVE}
+            className="card-surface rounded-[22px] pl-4 pr-2 py-2.5 flex items-center justify-between gap-2"
+            aria-label="Optional app feedback"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tick');
+                onOpenFeedback();
+              }}
+              className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer min-h-[40px]"
+            >
+              <span
+                className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: 'var(--md-primary-container)',
+                  color: 'var(--md-on-primary-container)',
+                }}
+              >
+                <Star className="w-4 h-4" strokeWidth={2} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[13px] font-semibold text-[var(--md-on-surface)] truncate">
+                  Enjoying expend so far?
+                </span>
+                <span className="block text-[11.5px] text-[var(--md-on-surface-variant)] truncate">
+                  Rate it or share an idea anytime
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tick');
+                onDismissFeedbackNote();
+              }}
+              aria-label="Dismiss feedback note"
+              className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </motion.section>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 });

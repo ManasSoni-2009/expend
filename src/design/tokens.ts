@@ -382,6 +382,7 @@ declare global {
     checkForUpdates?: (repoSlug: string, notifyUser: boolean) => void;
     downloadAndInstallUpdate?: (apkUrl: string, versionName: string) => void;
     openExternalUrl?: (url: string) => void;
+    openMailto?: (mailtoUrl: string) => void;
     getCloudAuthState?: () => string;
     startFirebaseGoogleSignIn?: (
       clientId: string,

@@ -12,7 +12,11 @@ import { SPRING_SNAPPY } from '../design/motion';
 import { getGroupedCardRadiusClass } from '../design/tokens';
 import { formatCurrency } from '../engine/currency';
 import { buildCirclePlanShareText } from '../engine/ledger';
-import { renderCircleReceiptPngBase64, shareReceiptWithImage } from '../engine/receiptImage';
+import {
+  ensureReceiptFonts,
+  renderCircleReceiptPngBase64,
+  shareReceiptWithImage,
+} from '../engine/receiptImage';
 import { MotionSheet } from './MotionSheet';
 import { SegmentedPill } from './SegmentedPill';
 import { triggerHaptic } from '../design/haptics';
@@ -48,6 +52,7 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
 }) => {
   const [scope, setScope] = useState<SimplifyScope>('group');
   const [directExpanded, setDirectExpanded] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -70,7 +75,10 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
   };
 
   const handleSharePlan = async () => {
+    if (sharing) return;
+    setSharing(true);
     try {
+      await ensureReceiptFonts();
       const text = buildCirclePlanShareText(circlePlan, currency);
       const pngBase64 = renderCircleReceiptPngBase64(circlePlan, currency, { themeId, mode });
       if (!pngBase64) {
@@ -93,6 +101,8 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
     } catch {
       triggerHaptic('reject');
       onShowInfo('Unable to open share sheet for receipt');
+    } finally {
+      setSharing(false);
     }
   };
 

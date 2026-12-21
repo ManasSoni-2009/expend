@@ -96,11 +96,29 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
     [dragY, onClose],
   );
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusTimer = window.setTimeout(() => {
+      if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
+        dialogRef.current.focus({ preventScroll: true });
+      }
+    }, 30);
+    return () => {
+      window.clearTimeout(focusTimer);
+      prevFocusRef.current?.focus?.({ preventScroll: true });
+    };
+  }, []);
+
   const handleObject: SheetDragHandle = { start: startHeaderDrag };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-end justify-center outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby={ariaLabelledBy}
