@@ -96,4 +96,18 @@ describe('Keep-Style Instant Smart Line Parser', () => {
     expect(excl.otherFriendNames).toEqual(['Aman', 'Dev']);
     expect(excl.includeMe).toBe(false);
   });
+
+  it('ignores ISO dates when extracting amounts and handles "Rahul owes 250"', () => {
+    const dated = parseSmartLine('2026-12-20 coffee 180 solo', KNOWN_FRIENDS);
+    expect(dated.amount).toBe(180);
+    expect(dated.type).toBe('solo');
+    expect(dated.category).toBe('snacks');
+
+    const owes = parseSmartLine('Rahul owes 250 coffee', KNOWN_FRIENDS);
+    expect(owes.type).toBe('i_paid');
+    expect(owes.includeMe).toBe(false);
+    expect(owes.amount).toBe(250);
+    expect(owes.friendNames).toEqual(['Rahul']);
+    expect(owes.category).toBe('snacks');
+  });
 });

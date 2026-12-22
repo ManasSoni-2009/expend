@@ -20,7 +20,31 @@ import type {
   SmartOffsetSuggestion,
   TabAppState,
 } from '../types/ledger';
-import { formatCurrency, roundCurrency } from './currency';
+import { formatCurrency, fromPaise, roundCurrency, toPaise } from './currency';
+
+let lastStampMs = 0;
+let idSequence = 0;
+
+/**
+ * Generates strictly monotonic ISO timestamps and unique IDs so rapid double-taps,
+ * paired offsets, and circle rewrites always have unambiguous chronological order.
+ */
+function nextMonotonicStamp(prefix: string): { id: string; createdAt: string } {
+  const now = Date.now();
+  lastStampMs = now > lastStampMs ? now : lastStampMs + 1;
+  idSequence = (idSequence + 1) % 1_000_000;
+  const seq = String(idSequence).padStart(6, '0');
+  const rand = Math.random().toString(36).slice(2, 6);
+  return {
+    id: `${prefix}_${lastStampMs}_${seq}_${rand}`,
+    createdAt: new Date(lastStampMs).toISOString(),
+  };
+}
+
+function parseCreatedAtEpoch(createdAt: string): number {
+  const parsed = Date.parse(createdAt);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
 
 export const EXPENSE_CATEGORIES: Array<{
   id: ExpenseCategory;
@@ -98,18 +122,33 @@ export function formatRelativeDateLabel(dateISO: string, referenceTodayISO = get
   }).format(d);
 }
 
-function sortNewestFirst<T extends { dateISO: string; createdAt: string }>(items: T[]): T[] {
-  return [...items].sort((a, b) => {
-    if (a.dateISO !== b.dateISO) return b.dateISO.localeCompare(a.dateISO);
-    return b.createdAt.localeCompare(a.createdAt);
-  });
+interface SortableLedgerEvent {
+  id: string;
+  dateISO: string;
+  createdAt: string;
+  kind?: 'expense' | 'settlement';
 }
 
-function sortChronological<T extends { dateISO: string; createdAt: string }>(items: T[]): T[] {
-  return [...items].sort((a, b) => {
-    if (a.dateISO !== b.dateISO) return a.dateISO.localeCompare(b.dateISO);
-    return a.createdAt.localeCompare(b.createdAt);
-  });
+function eventKindOrder(kind?: 'expense' | 'settlement'): number {
+  return kind === 'settlement' ? 1 : 0;
+}
+
+function compareEventsChronological(a: SortableLedgerEvent, b: SortableLedgerEvent): number {
+  if (a.dateISO !== b.dateISO) return a.dateISO.localeCompare(b.dateISO);
+  const tA = parseCreatedAtEpoch(a.createdAt);
+  const tB = parseCreatedAtEpoch(b.createdAt);
+  if (tA !== tB) return tA - tB;
+  const kDiff = eventKindOrder(a.kind) - eventKindOrder(b.kind);
+  if (kDiff !== 0) return kDiff;
+  return a.id.localeCompare(b.id);
+}
+
+function sortNewestFirst<T extends SortableLedgerEvent>(items: T[]): T[] {
+  return [...items].sort((a, b) => compareEventsChronological(b, a));
+}
+
+function sortChronological<T extends SortableLedgerEvent>(items: T[]): T[] {
+  return [...items].sort(compareEventsChronological);
 }
 
 export function getMonthlySummary(state: TabAppState, monthKey: string): MonthlySummary {
@@ -119,64 +158,98 @@ export function getMonthlySummary(state: TabAppState, monthKey: string): Monthly
   const monthSettlements = sortNewestFirst(
     state.settlements.filter((s) => getMonthKey(s.dateISO) === monthKey),
   );
+  const validFriendIds = new Set(state.friends.map((f) => f.id));
 
-  let myMonthlySpend = 0;
-  let outOfPocketCash = 0;
-  let soloSpend = 0;
-  let iPaidMyShare = 0;
-  let friendPaidMyShare = 0;
-  let totalLentToFriends = 0;
-  let totalOwedFromHangouts = 0;
+  let myMonthlySpendPaise = 0;
+  let outOfPocketPaise = 0;
+  let soloPaise = 0;
+  let iPaidMySharePaise = 0;
+  let friendPaidMySharePaise = 0;
+  let totalLentPaise = 0;
+  let totalOwedPaise = 0;
 
-  const categoryTotals = new Map<ExpenseCategory, { amount: number; count: number }>();
-  const dayTotals = new Map<string, { amount: number; count: number }>();
+  const categoryTotals = new Map<ExpenseCategory, { paise: number; count: number }>();
+  const dayTotals = new Map<string, { paise: number; count: number }>();
 
   for (const exp of monthExpenses) {
-    const share = roundCurrency(exp.myShare);
-    myMonthlySpend = roundCurrency(myMonthlySpend + share);
+    const sharePaise = Math.max(0, toPaise(exp.myShare));
+    const totalPaise = Math.max(0, toPaise(exp.totalAmount));
+    myMonthlySpendPaise += sharePaise;
 
     if (exp.type === 'solo') {
-      outOfPocketCash = roundCurrency(outOfPocketCash + exp.totalAmount);
-      soloSpend = roundCurrency(soloSpend + share);
+      outOfPocketPaise += totalPaise;
+      soloPaise += sharePaise;
     } else if (exp.type === 'i_paid') {
-      outOfPocketCash = roundCurrency(outOfPocketCash + exp.totalAmount);
-      iPaidMyShare = roundCurrency(iPaidMyShare + share);
-      const lent = exp.splits.reduce((acc, s) => roundCurrency(acc + s.amount), 0);
-      totalLentToFriends = roundCurrency(totalLentToFriends + lent);
+      outOfPocketPaise += totalPaise;
+      iPaidMySharePaise += sharePaise;
+      for (const sp of exp.splits) {
+        const spPaise = Math.max(0, toPaise(sp.amount));
+        if (spPaise > 0 && validFriendIds.has(sp.friendId)) {
+          totalLentPaise += spPaise;
+        }
+      }
     } else if (exp.type === 'friend_paid') {
       // Friend paid out-of-pocket today; my cash out today is 0, my consumption is myShare.
-      friendPaidMyShare = roundCurrency(friendPaidMyShare + share);
-      totalOwedFromHangouts = roundCurrency(totalOwedFromHangouts + share);
+      friendPaidMySharePaise += sharePaise;
+      if (sharePaise > 0 && exp.paidByFriendId && validFriendIds.has(exp.paidByFriendId)) {
+        totalOwedPaise += sharePaise;
+      }
     }
 
-    if (share > 0) {
-      const prevCat = categoryTotals.get(exp.category) ?? { amount: 0, count: 0 };
+    if (sharePaise > 0) {
+      const prevCat = categoryTotals.get(exp.category) ?? { paise: 0, count: 0 };
       categoryTotals.set(exp.category, {
-        amount: roundCurrency(prevCat.amount + share),
+        paise: prevCat.paise + sharePaise,
         count: prevCat.count + 1,
       });
 
-      const prevDay = dayTotals.get(exp.dateISO) ?? { amount: 0, count: 0 };
+      const prevDay = dayTotals.get(exp.dateISO) ?? { paise: 0, count: 0 };
       dayTotals.set(exp.dateISO, {
-        amount: roundCurrency(prevDay.amount + share),
+        paise: prevDay.paise + sharePaise,
         count: prevDay.count + 1,
       });
     }
   }
 
-  const categoryBreakdown: CategoryBreakdownItem[] = Array.from(categoryTotals.entries())
+  // Largest-Remainder Method so non-empty monthly category percentages always sum to 100%
+  const sortedCategories = Array.from(categoryTotals.entries())
     .map(([category, data]) => ({
       category,
-      amount: data.amount,
-      percent: myMonthlySpend > 0 ? Math.round((data.amount / myMonthlySpend) * 100) : 0,
+      paise: data.paise,
       count: data.count,
     }))
-    .sort((a, b) => b.amount - a.amount);
+    .sort((a, b) => b.paise - a.paise || a.category.localeCompare(b.category));
+
+  const pctByIndex = new Map<number, number>();
+  if (myMonthlySpendPaise > 0 && sortedCategories.length > 0) {
+    const items = sortedCategories.map((item, idx) => {
+      const exact = (item.paise / myMonthlySpendPaise) * 100;
+      const floored = Math.floor(exact);
+      return { idx, floored, frac: exact - floored };
+    });
+    let remainder = 100 - items.reduce((acc, x) => acc + x.floored, 0);
+    const byFraction = [...items].sort((a, b) => b.frac - a.frac || a.idx - b.idx);
+    for (let i = 0; i < byFraction.length && remainder > 0; i += 1) {
+      byFraction[i].floored += 1;
+      remainder -= 1;
+    }
+    for (const item of items) {
+      pctByIndex.set(item.idx, item.floored);
+    }
+  }
+
+  const categoryBreakdown: CategoryBreakdownItem[] = sortedCategories.map((item, idx) => ({
+    category: item.category,
+    amount: fromPaise(item.paise),
+    percent: pctByIndex.get(idx) ?? 0,
+    count: item.count,
+  }));
 
   const [yStr, mStr] = monthKey.split('-');
   const y = Number(yStr);
   const m = Number(mStr);
-  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const isValidMonth = Number.isInteger(y) && Number.isInteger(m) && m >= 1 && m <= 12;
+  const daysInMonth = isValidMonth ? new Date(Date.UTC(y, m, 0)).getUTCDate() : 30;
 
   const dailySeries: DailySpendPoint[] = Array.from({ length: daysInMonth }, (_, idx) => {
     const day = idx + 1;
@@ -185,20 +258,20 @@ export function getMonthlySummary(state: TabAppState, monthKey: string): Monthly
     return {
       day,
       dateISO,
-      amount: entry?.amount ?? 0,
+      amount: entry ? fromPaise(entry.paise) : 0,
       count: entry?.count ?? 0,
     };
   });
 
   return {
     monthKey,
-    myMonthlySpend,
-    outOfPocketCash,
-    soloSpend,
-    iPaidMyShare,
-    friendPaidMyShare,
-    totalLentToFriends,
-    totalOwedFromHangouts,
+    myMonthlySpend: fromPaise(myMonthlySpendPaise),
+    outOfPocketCash: fromPaise(outOfPocketPaise),
+    soloSpend: fromPaise(soloPaise),
+    iPaidMyShare: fromPaise(iPaidMySharePaise),
+    friendPaidMyShare: fromPaise(friendPaidMySharePaise),
+    totalLentToFriends: fromPaise(totalLentPaise),
+    totalOwedFromHangouts: fromPaise(totalOwedPaise),
     expenses: monthExpenses,
     settlements: monthSettlements,
     categoryBreakdown,
@@ -300,67 +373,85 @@ export function getFriendLedgers(
 
   const ledgers: FriendLedger[] = state.friends.map((friend: Friend) => {
     const chrono = sortChronological(eventsByFriend.get(friend.id) ?? []);
-    let running = 0;
+    let runningPaise = 0;
     let lastZeroIndex = -1;
+    let lastSettlementIndex = -1;
+    const runningPaiseAtIdx: number[] = [];
 
     const timelineChrono: FriendTimelineItem[] = chrono.map((ev, idx) => {
-      running = roundCurrency(running + ev.delta);
-      if (Math.abs(running) < 0.005) {
-        running = 0;
+      const deltaPaise = toPaise(ev.delta);
+      runningPaise += deltaPaise;
+      if (runningPaise === 0) {
         lastZeroIndex = idx;
       }
+      if (ev.kind === 'settlement') {
+        lastSettlementIndex = idx;
+      }
+      runningPaiseAtIdx.push(runningPaise);
       return {
         ...ev,
-        runningBalanceAfter: running,
+        delta: fromPaise(deltaPaise),
+        runningBalanceAfter: fromPaise(runningPaise),
       };
     });
 
-    const netBalance = running;
+    const netBalance = fromPaise(runningPaise);
     const status: FriendLedger['status'] =
-      netBalance < -0.005 ? 'to_pay' : netBalance > 0.005 ? 'to_collect' : 'settled';
+      runningPaise < 0 ? 'to_pay' : runningPaise > 0 ? 'to_collect' : 'settled';
 
-    const activeCycle = timelineChrono.slice(lastZeroIndex + 1);
+    // Strict post-settlement cycle boundary: exclude all items at or before the latest settlement
+    // (or zero balance). Unpaid residuals from partial settlements fold into carriedFromPrevSettlement.
+    const cycleBoundaryIndex = Math.max(lastZeroIndex, lastSettlementIndex);
+    const hasPriorSettlementBoundary = lastSettlementIndex >= 0;
+    const lastSettlementDateISO =
+      lastSettlementIndex >= 0 ? timelineChrono[lastSettlementIndex].dateISO : null;
+    const carriedPaise =
+      cycleBoundaryIndex >= 0 ? (runningPaiseAtIdx[cycleBoundaryIndex] ?? 0) : 0;
+
+    const activeCycle = timelineChrono.slice(cycleBoundaryIndex + 1);
     const activeExpenseSlice = activeCycle.filter((item) => item.kind === 'expense');
 
     const owedToMeItems: SimplificationLineItem[] = [];
     const iOweItems: SimplificationLineItem[] = [];
-    let grossOwedToMe = 0;
-    let grossIOwe = 0;
-    let netSettledInCycle = 0;
+    let grossOwedToMePaise = 0;
+    let grossIOwePaise = 0;
 
-    for (const item of activeCycle) {
-      if (item.kind === 'settlement') {
-        netSettledInCycle = roundCurrency(netSettledInCycle + item.delta);
-        continue;
-      }
-      if (item.delta > 0) {
-        const amt = roundCurrency(item.delta);
-        grossOwedToMe = roundCurrency(grossOwedToMe + amt);
+    for (const item of activeExpenseSlice) {
+      const itemPaise = toPaise(item.delta);
+      if (itemPaise > 0) {
+        grossOwedToMePaise += itemPaise;
         owedToMeItems.push({
           id: item.id,
           title: item.title,
-          amount: amt,
+          amount: fromPaise(itemPaise),
           dateISO: item.dateISO,
           category: item.category,
         });
-      } else if (item.delta < 0) {
-        const amt = roundCurrency(Math.abs(item.delta));
-        grossIOwe = roundCurrency(grossIOwe + amt);
+      } else if (itemPaise < 0) {
+        const absPaise = Math.abs(itemPaise);
+        grossIOwePaise += absPaise;
         iOweItems.push({
           id: item.id,
           title: item.title,
-          amount: amt,
+          amount: fromPaise(absPaise),
           dateISO: item.dateISO,
           category: item.category,
         });
       }
     }
 
+    const effectiveOwedPaise = grossOwedToMePaise + (carriedPaise > 0 ? carriedPaise : 0);
+    const effectiveIOwePaise = grossIOwePaise + (carriedPaise < 0 ? -carriedPaise : 0);
+    const mutualOffsetPaise = Math.min(effectiveOwedPaise, effectiveIOwePaise);
+
     const simplification: FriendSimplification = {
-      grossOwedToMe,
-      grossIOwe,
-      mutualOffset: roundCurrency(Math.min(grossOwedToMe, grossIOwe)),
-      netSettledInCycle,
+      grossOwedToMe: fromPaise(grossOwedToMePaise),
+      grossIOwe: fromPaise(grossIOwePaise),
+      mutualOffset: fromPaise(mutualOffsetPaise),
+      netSettledInCycle: 0,
+      carriedFromPrevSettlement: fromPaise(carriedPaise),
+      lastSettlementDateISO,
+      hasPriorSettlementBoundary,
       owedToMeItems: [...owedToMeItems].reverse(),
       iOweItems: [...iOweItems].reverse(),
     };
@@ -379,6 +470,8 @@ export function getFriendLedgers(
         extraCount > 0
           ? `${latestExp.title} · +${extraCount} more · ${dateText}`
           : `${latestExp.title} · ${dateText}`;
+    } else if (hasPriorSettlementBoundary && lastSettlementDateISO) {
+      contextSubtitle = `After settlement · ${formatRelativeDateLabel(lastSettlementDateISO, referenceTodayISO)}`;
     } else if (latestEvent) {
       contextSubtitle = `${latestEvent.title} · ${formatRelativeDateLabel(latestEvent.dateISO, referenceTodayISO)}`;
     }
@@ -399,7 +492,7 @@ export function getFriendLedgers(
     const bActive = b.status !== 'settled' ? 1 : 0;
     if (aActive !== bActive) return bActive - aActive;
     if (aActive && bActive) {
-      return Math.abs(b.netBalance) - Math.abs(a.netBalance);
+      return toPaise(Math.abs(b.netBalance)) - toPaise(Math.abs(a.netBalance));
     }
     const aDate = a.lastActivityDateISO ?? '';
     const bDate = b.lastActivityDateISO ?? '';
@@ -411,11 +504,11 @@ export function getFriendLedgers(
   const toCollectList = ledgers.filter((l) => l.status === 'to_collect');
   const pendingList = ledgers.filter((l) => l.status !== 'settled');
 
-  const totalToPay = roundCurrency(
-    toPayList.reduce((acc, item) => acc + Math.abs(item.netBalance), 0),
+  const totalToPay = fromPaise(
+    toPayList.reduce((acc, item) => acc + toPaise(Math.abs(item.netBalance)), 0),
   );
-  const totalToCollect = roundCurrency(
-    toCollectList.reduce((acc, item) => acc + item.netBalance, 0),
+  const totalToCollect = fromPaise(
+    toCollectList.reduce((acc, item) => acc + toPaise(item.netBalance), 0),
   );
 
   return {
@@ -435,22 +528,25 @@ export function buildSettlementRecord(
   dateISO = getTodayISO(),
   note?: string,
 ): Settlement | null {
-  if (Math.abs(currentNetBalance) < 0.005) return null;
-  const absBalance = roundCurrency(Math.abs(currentNetBalance));
-  const settleAmt = amount !== undefined ? roundCurrency(Math.min(amount, absBalance)) : absBalance;
-  if (settleAmt <= 0) return null;
+  const balancePaise = toPaise(currentNetBalance);
+  if (balancePaise === 0) return null;
+  const absPaise = Math.abs(balancePaise);
+  const settlePaise =
+    amount !== undefined ? Math.min(Math.max(0, toPaise(amount)), absPaise) : absPaise;
+  if (settlePaise <= 0) return null;
 
   const direction: Settlement['direction'] =
-    currentNetBalance < 0 ? 'i_paid_friend' : 'friend_paid_me';
+    balancePaise < 0 ? 'i_paid_friend' : 'friend_paid_me';
+  const stamp = nextMonotonicStamp('stl');
 
   return {
-    id: `stl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: stamp.id,
     friendId,
     direction,
-    amount: settleAmt,
+    amount: fromPaise(settlePaise),
     dateISO,
     note: note?.trim() || undefined,
-    createdAt: new Date().toISOString(),
+    createdAt: stamp.createdAt,
   };
 }
 
@@ -466,33 +562,35 @@ export function buildSmartOffsetSettlements(
   amount: number,
   dateISO = getTodayISO(),
 ): [Settlement, Settlement] | null {
-  const safeAmt = roundCurrency(amount);
-  if (safeAmt <= 0 || !collectFriendId || !payFriendId || collectFriendId === payFriendId) {
+  const safePaise = toPaise(amount);
+  if (safePaise <= 0 || !collectFriendId || !payFriendId || collectFriendId === payFriendId) {
     return null;
   }
-  const offsetGroupId = `off_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const timestamp = new Date().toISOString();
+  const safeAmt = fromPaise(safePaise);
+  const groupStamp = nextMonotonicStamp('off');
+  const collectStamp = nextMonotonicStamp('stl');
+  const payStamp = nextMonotonicStamp('stl');
 
   return [
     {
-      id: `stl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_c`,
+      id: `${collectStamp.id}_c`,
       friendId: collectFriendId,
       direction: 'friend_paid_me',
       amount: safeAmt,
       dateISO,
       note: `Offset → Paid ${payFriendName}`,
-      offsetGroupId,
-      createdAt: timestamp,
+      offsetGroupId: groupStamp.id,
+      createdAt: collectStamp.createdAt,
     },
     {
-      id: `stl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_p`,
+      id: `${payStamp.id}_p`,
       friendId: payFriendId,
       direction: 'i_paid_friend',
       amount: safeAmt,
       dateISO,
       note: `Offset ← Covered by ${collectFriendName}`,
-      offsetGroupId,
-      createdAt: timestamp,
+      offsetGroupId: groupStamp.id,
+      createdAt: payStamp.createdAt,
     },
   ];
 }
@@ -505,14 +603,12 @@ export function computeSmartOffsets(
   toPayList: FriendLedger[],
   toCollectList: FriendLedger[],
 ): SmartOffsetPlan {
-  const totalToPay = roundCurrency(
-    toPayList.reduce((sum, item) => sum + Math.abs(item.netBalance), 0),
-  );
-  const totalToCollect = roundCurrency(
-    toCollectList.reduce((sum, item) => sum + item.netBalance, 0),
-  );
-  const netStanding = roundCurrency(totalToCollect - totalToPay);
-  const maxOffsettable = roundCurrency(Math.min(totalToPay, totalToCollect));
+  const totalToPayPaise = toPayList.reduce((sum, item) => sum + toPaise(Math.abs(item.netBalance)), 0);
+  const totalToCollectPaise = toCollectList.reduce((sum, item) => sum + toPaise(item.netBalance), 0);
+  const totalToPay = fromPaise(totalToPayPaise);
+  const totalToCollect = fromPaise(totalToCollectPaise);
+  const netStanding = fromPaise(totalToCollectPaise - totalToPayPaise);
+  const maxOffsettable = fromPaise(Math.min(totalToPayPaise, totalToCollectPaise));
   const transfersBefore = toPayList.length + toCollectList.length;
 
   if (toPayList.length === 0 || toCollectList.length === 0) {
@@ -529,45 +625,45 @@ export function computeSmartOffsets(
   }
 
   const collectors = toCollectList
-    .map((ledger) => ({ ledger, remaining: roundCurrency(ledger.netBalance) }))
-    .sort((a, b) => b.remaining - a.remaining);
+    .map((ledger) => ({ ledger, remPaise: toPaise(ledger.netBalance) }))
+    .filter((c) => c.remPaise > 0)
+    .sort((a, b) => b.remPaise - a.remPaise);
   const payers = toPayList
-    .map((ledger) => ({ ledger, remaining: roundCurrency(Math.abs(ledger.netBalance)) }))
-    .sort((a, b) => b.remaining - a.remaining);
+    .map((ledger) => ({ ledger, remPaise: toPaise(Math.abs(ledger.netBalance)) }))
+    .filter((p) => p.remPaise > 0)
+    .sort((a, b) => b.remPaise - a.remPaise);
 
   const suggestions: SmartOffsetSuggestion[] = [];
   const pushMatch = (
-    cEntry: { ledger: FriendLedger; remaining: number },
-    pEntry: { ledger: FriendLedger; remaining: number },
+    cEntry: { ledger: FriendLedger; remPaise: number },
+    pEntry: { ledger: FriendLedger; remPaise: number },
   ) => {
-    const transfer = roundCurrency(Math.min(cEntry.remaining, pEntry.remaining));
-    if (transfer <= 0.005) return;
-    const collectBefore = cEntry.remaining;
-    const payBefore = roundCurrency(-pEntry.remaining);
-    cEntry.remaining = roundCurrency(cEntry.remaining - transfer);
-    pEntry.remaining = roundCurrency(pEntry.remaining - transfer);
-    if (cEntry.remaining < 0.005) cEntry.remaining = 0;
-    if (pEntry.remaining < 0.005) pEntry.remaining = 0;
+    const transferPaise = Math.min(cEntry.remPaise, pEntry.remPaise);
+    if (transferPaise <= 0) return;
+    const collectBefore = fromPaise(cEntry.remPaise);
+    const payBefore = fromPaise(-pEntry.remPaise);
+    cEntry.remPaise -= transferPaise;
+    pEntry.remPaise -= transferPaise;
 
-    const clearsCount = (cEntry.remaining === 0 ? 1 : 0) + (pEntry.remaining === 0 ? 1 : 0);
+    const clearsCount = (cEntry.remPaise === 0 ? 1 : 0) + (pEntry.remPaise === 0 ? 1 : 0);
     suggestions.push({
       id: `${cEntry.ledger.friend.id}->${pEntry.ledger.friend.id}`,
       collectFrom: cEntry.ledger,
       payTo: pEntry.ledger,
-      amount: transfer,
+      amount: fromPaise(transferPaise),
       collectBefore,
-      collectAfter: cEntry.remaining,
+      collectAfter: fromPaise(cEntry.remPaise),
       payBefore,
-      payAfter: pEntry.remaining === 0 ? 0 : roundCurrency(-pEntry.remaining),
+      payAfter: pEntry.remPaise === 0 ? 0 : fromPaise(-pEntry.remPaise),
       clearsCount,
     });
   };
 
   // Pass 1: Exact equal-amount cancellations clear 2 tabs in 1 transfer
   for (const cEntry of collectors) {
-    if (cEntry.remaining <= 0) continue;
+    if (cEntry.remPaise <= 0) continue;
     const exactPayer = payers.find(
-      (pEntry) => pEntry.remaining > 0 && Math.abs(pEntry.remaining - cEntry.remaining) < 0.01,
+      (pEntry) => pEntry.remPaise > 0 && pEntry.remPaise === cEntry.remPaise,
     );
     if (exactPayer) {
       pushMatch(cEntry, exactPayer);
@@ -576,16 +672,16 @@ export function computeSmartOffsets(
 
   // Pass 2: Greedy pairing from largest remaining balances
   for (const cEntry of collectors) {
-    if (cEntry.remaining <= 0) continue;
+    if (cEntry.remPaise <= 0) continue;
     for (const pEntry of payers) {
-      if (pEntry.remaining <= 0) continue;
-      if (cEntry.remaining <= 0) break;
+      if (pEntry.remPaise <= 0) continue;
+      if (cEntry.remPaise <= 0) break;
       pushMatch(cEntry, pEntry);
     }
   }
 
-  const remainingCollectors = collectors.filter((c) => c.remaining > 0.005).length;
-  const remainingPayers = payers.filter((p) => p.remaining > 0.005).length;
+  const remainingCollectors = collectors.filter((c) => c.remPaise > 0).length;
+  const remainingPayers = payers.filter((p) => p.remPaise > 0).length;
   const transfersAfterAll = remainingCollectors + remainingPayers;
 
   return {
@@ -603,10 +699,13 @@ export function computeSmartOffsets(
 export function getOpenCycleItems(ledger: FriendLedger): FriendTimelineItem[] {
   const chrono = [...ledger.timeline].reverse();
   let lastZero = -1;
+  let lastSettlement = -1;
   chrono.forEach((item, i) => {
-    if (Math.abs(item.runningBalanceAfter) < 0.005) lastZero = i;
+    if (toPaise(item.runningBalanceAfter) === 0) lastZero = i;
+    if (item.kind === 'settlement') lastSettlement = i;
   });
-  return chrono.slice(lastZero + 1);
+  const boundary = Math.max(lastZero, lastSettlement);
+  return chrono.slice(boundary + 1);
 }
 
 export function buildWhatsAppSummaryNote(
@@ -616,11 +715,13 @@ export function buildWhatsAppSummaryNote(
   const { friend, netBalance, simplification } = ledger;
   const absTotal = formatCurrency(Math.abs(netBalance), currency);
 
-  if (Math.abs(netBalance) < 0.005) {
+  if (toPaise(netBalance) === 0) {
     return `*expend · ${friend.name}*\nAll settled up (${formatCurrency(0, currency)} open balance).`;
   }
 
-  const cycleItems = getOpenCycleItems(ledger).slice(-10);
+  const allCycleItems = getOpenCycleItems(ledger);
+  const cycleItems = allCycleItems.slice(-10);
+  const extraCount = Math.max(0, allCycleItems.length - cycleItems.length);
   const lines = cycleItems.map((item) => {
     const signed = item.delta >= 0;
     const prefix = signed ? '+' : '−';
@@ -628,17 +729,37 @@ export function buildWhatsAppSummaryNote(
     const dateLabel = formatRelativeDateLabel(item.dateISO);
     return `${prefix} ${item.title} (${dateLabel}): ${prefix}${amt}`;
   });
+  if (extraCount > 0) {
+    lines.unshift(`(+${extraCount} earlier post-settlement ${extraCount === 1 ? 'entry' : 'entries'})`);
+  }
+
+  const carriedPaise = toPaise(simplification.carriedFromPrevSettlement ?? 0);
+  const hasCarried = carriedPaise !== 0;
+  const hasSettledLegacy = toPaise(simplification.netSettledInCycle) !== 0;
 
   const subtotalLines: string[] = [];
-  if (simplification.mutualOffset > 0 || simplification.netSettledInCycle !== 0) {
-    subtotalLines.push(
-      `Owed to you: +${formatCurrency(simplification.grossOwedToMe, currency)}`,
-    );
-    subtotalLines.push(
-      `You owe: −${formatCurrency(simplification.grossIOwe, currency)}`,
-    );
-    if (simplification.netSettledInCycle !== 0) {
-      const settledPrefix = simplification.netSettledInCycle > 0 ? '−' : '+';
+  if (simplification.mutualOffset > 0 || hasCarried || hasSettledLegacy) {
+    if (hasCarried) {
+      const cPrefix = carriedPaise > 0 ? '+' : '−';
+      subtotalLines.push(
+        `After prev. settlement: ${cPrefix}${formatCurrency(
+          Math.abs(simplification.carriedFromPrevSettlement),
+          currency,
+        )}`,
+      );
+    }
+    if (toPaise(simplification.grossOwedToMe) > 0) {
+      subtotalLines.push(
+        `Owed to you: +${formatCurrency(simplification.grossOwedToMe, currency)}`,
+      );
+    }
+    if (toPaise(simplification.grossIOwe) > 0) {
+      subtotalLines.push(
+        `You owe: −${formatCurrency(simplification.grossIOwe, currency)}`,
+      );
+    }
+    if (hasSettledLegacy) {
+      const settledPrefix = simplification.netSettledInCycle > 0 ? '+' : '−';
       subtotalLines.push(
         `Settled in cycle: ${settledPrefix}${formatCurrency(
           Math.abs(simplification.netSettledInCycle),
@@ -668,39 +789,39 @@ function makePairKey(a: string, b: string): string {
 }
 
 function createSkewMatrix(validIds: Set<string>) {
-  const balances = new Map<string, number>();
+  const balancesPaise = new Map<string, number>();
 
-  const get = (creditorId: string, debtorId: string): number => {
+  const getPaise = (creditorId: string, debtorId: string): number => {
     if (creditorId === debtorId) return 0;
     const key = makePairKey(creditorId, debtorId);
-    const val = balances.get(key) ?? 0;
+    const val = balancesPaise.get(key) ?? 0;
     return creditorId < debtorId ? val : -val;
   };
 
   const addCredit = (creditorId: string, debtorId: string, amount: number) => {
-    const safeAmt = roundCurrency(amount);
-    if (safeAmt <= 0 || creditorId === debtorId) return;
+    const safePaise = toPaise(amount);
+    if (safePaise <= 0 || creditorId === debtorId) return;
     if (!validIds.has(creditorId) || !validIds.has(debtorId)) return;
     const key = makePairKey(creditorId, debtorId);
-    const prev = balances.get(key) ?? 0;
-    const delta = creditorId < debtorId ? safeAmt : -safeAmt;
-    const next = roundCurrency(prev + delta);
-    balances.set(key, Math.abs(next) < 0.005 ? 0 : next);
+    const prev = balancesPaise.get(key) ?? 0;
+    const delta = creditorId < debtorId ? safePaise : -safePaise;
+    const next = prev + delta;
+    balancesPaise.set(key, next);
   };
 
-  return { get, addCredit };
+  return { getPaise, addCredit };
 }
 
 function describeSimplifiedTransfer(
   fromId: string,
   toId: string,
-  amount: number,
-  rawByPair: Map<string, number>,
+  amountPaise: number,
+  rawPaiseByPair: Map<string, number>,
   componentEdges: DirectDebtEdge[],
   nameById: Map<string, string>,
 ): string {
-  const directRaw = rawByPair.get(`${fromId}->${toId}`) ?? 0;
-  if (Math.abs(directRaw - amount) < 0.01) {
+  const directRawPaise = rawPaiseByPair.get(`${fromId}->${toId}`) ?? 0;
+  if (directRawPaise === amountPaise) {
     return 'Direct balance';
   }
 
@@ -720,10 +841,10 @@ function describeSimplifiedTransfer(
         ? 'You'
         : 'group offset';
 
-  if (directRaw > 0.01 && directRaw < amount) {
+  if (directRawPaise > 0 && directRawPaise < amountPaise) {
     return intermediaries.length > 0 ? `Direct + via ${viaLabel}` : 'Combined with group offset';
   }
-  if (directRaw > amount) {
+  if (directRawPaise > amountPaise) {
     return 'Reduced via group offset';
   }
   return intermediaries.length > 0 ? `Via ${viaLabel}` : 'Group net offset';
@@ -732,7 +853,7 @@ function describeSimplifiedTransfer(
 /**
  * Computes full multi-party pairwise balances (including Friend <-> Friend debts from
  * multi-party Friend-Paid splits) and solves Minimum-Cash-Flow simplification per
- * connected component while leaving isolated subgraphs untouched.
+ * connected component using exact integer minor units (paise).
  */
 export function computeCircleSimplification(state: TabAppState): CircleSimplificationPlan {
   const validIds = new Set<string>(['me', ...state.friends.map((f) => f.id)]);
@@ -744,27 +865,28 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
   const participants = ['me', ...state.friends.map((f) => f.id)];
   const matrix = createSkewMatrix(validIds);
 
-  const peerContextMap = new Map<string, { title: string; dateISO: string; createdAt: string }>();
+  const peerContextMap = new Map<string, { title: string; dateISO: string; createdEpoch: number }>();
   const recordPeerContext = (a: string, b: string, title: string, dateISO: string, createdAt: string) => {
     if (a === 'me' || b === 'me' || a === b) return;
     const key = makePairKey(a, b);
+    const createdEpoch = parseCreatedAtEpoch(createdAt);
     const prev = peerContextMap.get(key);
-    if (!prev || dateISO > prev.dateISO || (dateISO === prev.dateISO && createdAt > prev.createdAt)) {
-      peerContextMap.set(key, { title, dateISO, createdAt });
+    if (!prev || dateISO > prev.dateISO || (dateISO === prev.dateISO && createdEpoch >= prev.createdEpoch)) {
+      peerContextMap.set(key, { title, dateISO, createdEpoch });
     }
   };
 
   for (const exp of state.expenses) {
     if (exp.type === 'i_paid') {
       for (const sp of exp.splits) {
-        if (sp.amount > 0) matrix.addCredit('me', sp.friendId, sp.amount);
+        if (toPaise(sp.amount) > 0) matrix.addCredit('me', sp.friendId, sp.amount);
       }
     } else if (exp.type === 'friend_paid' && exp.paidByFriendId) {
-      if (exp.myShare > 0) {
+      if (toPaise(exp.myShare) > 0) {
         matrix.addCredit(exp.paidByFriendId, 'me', exp.myShare);
       }
       for (const sp of exp.splits) {
-        if (sp.amount > 0 && sp.friendId !== exp.paidByFriendId) {
+        if (toPaise(sp.amount) > 0 && sp.friendId !== exp.paidByFriendId) {
           matrix.addCredit(exp.paidByFriendId, sp.friendId, sp.amount);
           recordPeerContext(exp.paidByFriendId, sp.friendId, exp.title, exp.dateISO, exp.createdAt);
         }
@@ -773,7 +895,7 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
   }
 
   for (const stl of state.settlements) {
-    if (stl.amount <= 0) continue;
+    if (toPaise(stl.amount) <= 0) continue;
     if (stl.direction === 'i_paid_friend') {
       matrix.addCredit('me', stl.friendId, stl.amount);
     } else if (stl.direction === 'friend_paid_me') {
@@ -784,7 +906,7 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
   }
 
   const rawEdges: DirectDebtEdge[] = [];
-  const rawByPair = new Map<string, number>();
+  const rawPaiseByPair = new Map<string, number>();
   const peerBalancesByFriendId: Record<string, PeerFriendBalance[]> = {};
   for (const f of state.friends) {
     peerBalancesByFriendId[f.id] = [];
@@ -794,12 +916,13 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
     for (let j = i + 1; j < participants.length; j += 1) {
       const a = participants[i];
       const b = participants[j];
-      const val = roundCurrency(matrix.get(a, b));
-      if (Math.abs(val) < 0.01) continue;
+      const valPaise = matrix.getPaise(a, b);
+      if (Math.abs(valPaise) < 1) continue;
 
-      const fromId = val > 0 ? b : a;
-      const toId = val > 0 ? a : b;
-      const amount = roundCurrency(Math.abs(val));
+      const fromId = valPaise > 0 ? b : a;
+      const toId = valPaise > 0 ? a : b;
+      const amountPaise = Math.abs(valPaise);
+      const amount = fromPaise(amountPaise);
       rawEdges.push({
         fromId,
         toId,
@@ -807,7 +930,7 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
         toName: nameById.get(toId) ?? 'Friend',
         amount,
       });
-      rawByPair.set(`${fromId}->${toId}`, amount);
+      rawPaiseByPair.set(`${fromId}->${toId}`, amountPaise);
 
       if (a !== 'me' && b !== 'me') {
         const fA = friendById.get(a);
@@ -817,14 +940,14 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
           peerBalancesByFriendId[a].push({
             friendId: a,
             otherFriend: fB,
-            netBalance: val,
+            netBalance: fromPaise(valPaise),
             latestTitle: ctx?.title ?? null,
             latestDateISO: ctx?.dateISO ?? null,
           });
           peerBalancesByFriendId[b].push({
             friendId: b,
             otherFriend: fA,
-            netBalance: roundCurrency(-val),
+            netBalance: fromPaise(-valPaise),
             latestTitle: ctx?.title ?? null,
             latestDateISO: ctx?.dateISO ?? null,
           });
@@ -846,26 +969,22 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
 
   const peerEdgeCount = rawEdges.filter((e) => e.fromId !== 'me' && e.toId !== 'me').length;
 
-  // Build node net positions
-  const netMap = new Map<string, number>();
+  // Derive net positions strictly from rawEdges so sum(netPositions) === 0 and zero orphan nodes exist
+  const netPaiseMap = new Map<string, number>();
   const activeNodes = new Set<string>();
   for (const e of rawEdges) {
+    const amtPaise = toPaise(e.amount);
     activeNodes.add(e.fromId);
     activeNodes.add(e.toId);
-  }
-  for (const id of participants) {
-    const sum = participants.reduce((acc, other) => roundCurrency(acc + matrix.get(id, other)), 0);
-    const cleaned = Math.abs(sum) < 0.01 ? 0 : sum;
-    if (cleaned !== 0 || activeNodes.has(id)) {
-      netMap.set(id, cleaned);
-    }
+    netPaiseMap.set(e.toId, (netPaiseMap.get(e.toId) ?? 0) + amtPaise);
+    netPaiseMap.set(e.fromId, (netPaiseMap.get(e.fromId) ?? 0) - amtPaise);
   }
 
-  const netPositions: CircleNetPosition[] = Array.from(netMap.entries())
-    .map(([id, netBalance]) => ({
+  const netPositions: CircleNetPosition[] = Array.from(netPaiseMap.entries())
+    .map(([id, netPaise]) => ({
       id,
       name: nameById.get(id) ?? 'Friend',
-      netBalance,
+      netBalance: fromPaise(netPaise),
       colorToken: id === 'me' ? undefined : friendById.get(id)?.colorToken,
     }))
     .sort((a, b) => {
@@ -905,21 +1024,19 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
     const compEdges = rawEdges.filter((e) => compSet.has(e.fromId) && compSet.has(e.toId));
 
     const creditors = compNodes
-      .map((id) => ({ id, rem: roundCurrency(netMap.get(id) ?? 0) }))
-      .filter((n) => n.rem > 0.005)
-      .sort((a, b) => b.rem - a.rem);
+      .map((id) => ({ id, remPaise: netPaiseMap.get(id) ?? 0 }))
+      .filter((n) => n.remPaise > 0)
+      .sort((a, b) => b.remPaise - a.remPaise);
     const debtors = compNodes
-      .map((id) => ({ id, rem: roundCurrency(-(netMap.get(id) ?? 0)) }))
-      .filter((n) => n.rem > 0.005)
-      .sort((a, b) => b.rem - a.rem);
+      .map((id) => ({ id, remPaise: -(netPaiseMap.get(id) ?? 0) }))
+      .filter((n) => n.remPaise > 0)
+      .sort((a, b) => b.remPaise - a.remPaise);
 
-    const emitTransfer = (d: { id: string; rem: number }, c: { id: string; rem: number }) => {
-      const amt = roundCurrency(Math.min(d.rem, c.rem));
-      if (amt < 0.01) return;
-      d.rem = roundCurrency(d.rem - amt);
-      c.rem = roundCurrency(c.rem - amt);
-      if (d.rem < 0.01) d.rem = 0;
-      if (c.rem < 0.01) c.rem = 0;
+    const emitTransfer = (d: { id: string; remPaise: number }, c: { id: string; remPaise: number }) => {
+      const amtPaise = Math.min(d.remPaise, c.remPaise);
+      if (amtPaise < 1) return;
+      d.remPaise -= amtPaise;
+      c.remPaise -= amtPaise;
 
       simplifiedTransfers.push({
         id: `${d.id}->${c.id}`,
@@ -927,13 +1044,13 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
         toId: c.id,
         fromName: nameById.get(d.id) ?? 'Friend',
         toName: nameById.get(c.id) ?? 'Friend',
-        amount: amt,
+        amount: fromPaise(amtPaise),
         involvesMe: d.id === 'me' || c.id === 'me',
         explanation: describeSimplifiedTransfer(
           d.id,
           c.id,
-          amt,
-          rawByPair,
+          amtPaise,
+          rawPaiseByPair,
           compEdges,
           nameById,
         ),
@@ -942,35 +1059,35 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
 
     // Pass 1: Exact equal matches where a direct edge already exists
     for (const d of debtors) {
-      if (d.rem <= 0) continue;
+      if (d.remPaise <= 0) continue;
       const directCreditor = creditors.find(
         (c) =>
-          c.rem > 0 &&
-          Math.abs(c.rem - d.rem) < 0.01 &&
-          (rawByPair.get(`${d.id}->${c.id}`) ?? 0) > 0,
+          c.remPaise > 0 &&
+          c.remPaise === d.remPaise &&
+          (rawPaiseByPair.get(`${d.id}->${c.id}`) ?? 0) > 0,
       );
       if (directCreditor) emitTransfer(d, directCreditor);
     }
 
     // Pass 2: Remaining exact equal matches (1 transfer clears 2 participants)
     for (const d of debtors) {
-      if (d.rem <= 0) continue;
+      if (d.remPaise <= 0) continue;
       const exactCreditor = creditors.find(
-        (c) => c.rem > 0 && Math.abs(c.rem - d.rem) < 0.01,
+        (c) => c.remPaise > 0 && c.remPaise === d.remPaise,
       );
       if (exactCreditor) emitTransfer(d, exactCreditor);
     }
 
     // Pass 3: Greedy Min-Cash-Flow across remaining nodes (preferring existing edges on ties)
     for (const d of debtors) {
-      while (d.rem > 0.005) {
-        const available = creditors.filter((c) => c.rem > 0.005);
+      while (d.remPaise > 0) {
+        const available = creditors.filter((c) => c.remPaise > 0);
         if (available.length === 0) break;
         available.sort((a, b) => {
-          const aDirect = (rawByPair.get(`${d.id}->${a.id}`) ?? 0) > 0 ? 1 : 0;
-          const bDirect = (rawByPair.get(`${d.id}->${b.id}`) ?? 0) > 0 ? 1 : 0;
-          if (Math.abs(a.rem - b.rem) < 0.01 && aDirect !== bDirect) return bDirect - aDirect;
-          return b.rem - a.rem;
+          const aDirect = (rawPaiseByPair.get(`${d.id}->${a.id}`) ?? 0) > 0 ? 1 : 0;
+          const bDirect = (rawPaiseByPair.get(`${d.id}->${b.id}`) ?? 0) > 0 ? 1 : 0;
+          if (a.remPaise === b.remPaise && aDirect !== bDirect) return bDirect - aDirect;
+          return b.remPaise - a.remPaise;
         });
         emitTransfer(d, available[0]);
       }
@@ -1008,43 +1125,42 @@ export function buildTransferSettlementRecord(
   dateISO = getTodayISO(),
   note?: string,
 ): Settlement | null {
-  const safeAmt = roundCurrency(amount);
-  if (safeAmt <= 0 || !fromId || !toId || fromId === toId) return null;
-
-  const baseId = `stl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const createdAt = new Date().toISOString();
+  const safePaise = toPaise(amount);
+  if (safePaise <= 0 || !fromId || !toId || fromId === toId) return null;
+  const safeAmt = fromPaise(safePaise);
+  const stamp = nextMonotonicStamp('stl');
 
   if (fromId === 'me') {
     return {
-      id: baseId,
+      id: stamp.id,
       friendId: toId,
       direction: 'i_paid_friend',
       amount: safeAmt,
       dateISO,
       note: note?.trim() || undefined,
-      createdAt,
+      createdAt: stamp.createdAt,
     };
   }
   if (toId === 'me') {
     return {
-      id: baseId,
+      id: stamp.id,
       friendId: fromId,
       direction: 'friend_paid_me',
       amount: safeAmt,
       dateISO,
       note: note?.trim() || undefined,
-      createdAt,
+      createdAt: stamp.createdAt,
     };
   }
   return {
-    id: baseId,
+    id: stamp.id,
     friendId: fromId,
     toFriendId: toId,
     direction: 'peer_to_peer',
     amount: safeAmt,
     dateISO,
     note: note?.trim() || 'Peer settlement',
-    createdAt,
+    createdAt: stamp.createdAt,
   };
 }
 
@@ -1080,55 +1196,54 @@ export function buildCircleRewriteSettlements(
   }
 
   const participants = Array.from(validIds);
-  const offsetGroupId = `grp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const timestamp = new Date().toISOString();
+  const groupStamp = nextMonotonicStamp('grp');
   const records: Settlement[] = [];
 
   for (let i = 0; i < participants.length; i += 1) {
     for (let j = i + 1; j < participants.length; j += 1) {
       const u = participants[i];
       const v = participants[j];
-      const delta = roundCurrency(targetMatrix.get(u, v) - currentMatrix.get(u, v));
-      if (Math.abs(delta) < 0.01) continue;
+      const deltaPaise = targetMatrix.getPaise(u, v) - currentMatrix.getPaise(u, v);
+      if (Math.abs(deltaPaise) < 1) continue;
 
-      const payerId = delta > 0 ? u : v;
-      const payeeId = delta > 0 ? v : u;
-      const amt = roundCurrency(Math.abs(delta));
-      const suffix = `${records.length}`;
+      const payerId = deltaPaise > 0 ? u : v;
+      const payeeId = deltaPaise > 0 ? v : u;
+      const amt = fromPaise(Math.abs(deltaPaise));
+      const recStamp = nextMonotonicStamp('stl');
 
       if (payerId === 'me') {
         records.push({
-          id: `stl_${Date.now()}_${suffix}_m`,
+          id: `${recStamp.id}_m`,
           friendId: payeeId,
           direction: 'i_paid_friend',
           amount: amt,
           dateISO,
           note: 'Simplified group tab',
-          offsetGroupId,
-          createdAt: timestamp,
+          offsetGroupId: groupStamp.id,
+          createdAt: recStamp.createdAt,
         });
       } else if (payeeId === 'me') {
         records.push({
-          id: `stl_${Date.now()}_${suffix}_f`,
+          id: `${recStamp.id}_f`,
           friendId: payerId,
           direction: 'friend_paid_me',
           amount: amt,
           dateISO,
           note: 'Simplified group tab',
-          offsetGroupId,
-          createdAt: timestamp,
+          offsetGroupId: groupStamp.id,
+          createdAt: recStamp.createdAt,
         });
       } else {
         records.push({
-          id: `stl_${Date.now()}_${suffix}_p`,
+          id: `${recStamp.id}_p`,
           friendId: payerId,
           toFriendId: payeeId,
           direction: 'peer_to_peer',
           amount: amt,
           dateISO,
           note: 'Simplified group tab',
-          offsetGroupId,
-          createdAt: timestamp,
+          offsetGroupId: groupStamp.id,
+          createdAt: recStamp.createdAt,
         });
       }
     }

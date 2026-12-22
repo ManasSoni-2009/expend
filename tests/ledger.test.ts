@@ -11,7 +11,7 @@ import {
   getFriendLedgers,
   getMonthlySummary,
 } from '../src/engine/ledger';
-import { formatCurrency, splitEqually } from '../src/engine/currency';
+import { formatCurrency, fromPaise, roundCurrency, splitEqually, toPaise } from '../src/engine/currency';
 import { createEmptyState } from '../src/engine/defaults';
 import { createDemoState } from './fixtures/sampleState';
 import type { TabAppState } from '../src/types/ledger';
@@ -471,5 +471,269 @@ describe('Ledger Accounting Engine (Zero Double-Counting)', () => {
       involvesMe: false,
     });
     expect(buildCirclePlanShareText(circle, '₹')).toContain('Dev → Rahul: ₹200');
+  });
+});
+
+describe('v1.1.9 Math Engine Regressions (All 10 Bugs)', () => {
+  it('rounds negative half-cents symmetrically and never emits -0', () => {
+    expect(roundCurrency(1.005)).toBe(1.01);
+    expect(roundCurrency(-1.005)).toBe(-1.01);
+    expect(Object.is(roundCurrency(-0), 0)).toBe(true);
+    expect(Object.is(roundCurrency(-0.004), 0)).toBe(true);
+    expect(toPaise(-1.005)).toBe(-101);
+    expect(fromPaise(-0)).toBe(0);
+    expect(Object.is(fromPaise(-0), 0)).toBe(true);
+    expect(formatCurrency(-0.001, '₹')).toBe('₹0');
+  });
+
+  it('excludes all pre-settlement items after full and partial settlements (Option A carryover)', () => {
+    const state = createEmptyState();
+    state.friends.push({
+      id: 'fr_rahul',
+      name: 'Rahul',
+      colorToken: 'sage',
+      createdAt: '2026-12-01T10:00:00Z',
+    });
+
+    // Old bills before settlement: I owe Rahul ₹500
+    state.expenses.push({
+      id: 'e_old_1',
+      type: 'friend_paid',
+      title: 'Old dinner',
+      category: 'food',
+      dateISO: '2026-12-05',
+      totalAmount: 1000,
+      myShare: 500,
+      paidByFriendId: 'fr_rahul',
+      splits: [],
+      createdAt: '2026-12-05T20:00:00Z',
+    });
+
+    // Partial settlement: paid ₹200 -> ₹300 remains carried
+    const part = buildSettlementRecord('fr_rahul', -500, 200, '2026-12-06', 'UPI part');
+    state.settlements.push(part!);
+
+    // New post-settlement expense: I owe Rahul ₹100 -> total payable ₹400
+    state.expenses.push({
+      id: 'e_new_1',
+      type: 'friend_paid',
+      title: 'Chai today',
+      category: 'snacks',
+      dateISO: '2026-12-12',
+      totalAmount: 200,
+      myShare: 100,
+      paidByFriendId: 'fr_rahul',
+      splits: [],
+      createdAt: '2026-12-12T10:00:00Z',
+    });
+
+    let rahul = getFriendLedgers(state, '2026-12-14').ledgers[0];
+    expect(rahul.netBalance).toBe(-400);
+    expect(rahul.simplification.hasPriorSettlementBoundary).toBe(true);
+    expect(rahul.simplification.carriedFromPrevSettlement).toBe(-300);
+    expect(rahul.simplification.grossIOwe).toBe(100);
+    expect(rahul.simplification.grossOwedToMe).toBe(0);
+    expect(rahul.simplification.iOweItems.map((i) => i.title)).toEqual(['Chai today']);
+    expect(rahul.contextSubtitle).toContain('Chai today');
+    expect(rahul.contextSubtitle).not.toContain('Old dinner');
+    expect(rahul.contextSubtitle).not.toContain('+1 more');
+
+    const waPartial = buildWhatsAppSummaryNote(rahul, '₹');
+    expect(waPartial).toContain('Chai today');
+    expect(waPartial).not.toContain('Old dinner');
+    expect(waPartial).toContain('After prev. settlement: −₹300');
+    expect(waPartial).toContain('You owe: −₹100');
+    expect(waPartial).toContain('*Net: You owe Rahul ₹400*');
+
+    // Full settlement of remaining ₹400, then new hangout ₹75
+    const full = buildSettlementRecord('fr_rahul', -400, undefined, '2026-12-13');
+    state.settlements.push(full!);
+    state.expenses.push({
+      id: 'e_after_full',
+      type: 'i_paid',
+      title: 'Ice cream',
+      category: 'snacks',
+      dateISO: '2026-12-14',
+      totalAmount: 150,
+      myShare: 75,
+      splits: [{ friendId: 'fr_rahul', amount: 75 }],
+      createdAt: '2026-12-14T15:00:00Z',
+    });
+
+    rahul = getFriendLedgers(state, '2026-12-14').ledgers[0];
+    expect(rahul.netBalance).toBe(75);
+    expect(rahul.simplification.carriedFromPrevSettlement).toBe(0);
+    expect(rahul.simplification.grossOwedToMe).toBe(75);
+    expect(rahul.simplification.grossIOwe).toBe(0);
+    expect(rahul.simplification.owedToMeItems.map((i) => i.title)).toEqual(['Ice cream']);
+    expect(rahul.contextSubtitle).toBe('Ice cream · Today');
+
+    // Delete the post-settlement expense while partial balance remains: subtitle must NOT leak Old dinner
+    state.expenses = state.expenses.filter((e) => e.id === 'e_old_1');
+    state.settlements = [part!];
+    rahul = getFriendLedgers(state, '2026-12-14').ledgers[0];
+    expect(rahul.netBalance).toBe(-300);
+    expect(rahul.simplification.carriedFromPrevSettlement).toBe(-300);
+    expect(rahul.contextSubtitle).toContain('After settlement');
+    expect(rahul.contextSubtitle).not.toContain('Old dinner');
+  });
+
+  it('sorts events by real epoch timestamp across timezone offsets and puts expense before settlement on ties', () => {
+    const state = createEmptyState();
+    state.friends.push({
+      id: 'fr_rahul',
+      name: 'Rahul',
+      colorToken: 'sage',
+      createdAt: '2026-12-01T10:00:00Z',
+    });
+    state.expenses.push({
+      id: 'e_tz',
+      type: 'friend_paid',
+      title: 'Airport coffee',
+      category: 'snacks',
+      dateISO: '2026-12-12',
+      totalAmount: 200,
+      myShare: 200,
+      paidByFriendId: 'fr_rahul',
+      splits: [],
+      createdAt: '2026-12-12T10:00:00Z', // 10:00 UTC
+    });
+    state.settlements.push({
+      id: 's_tz',
+      friendId: 'fr_rahul',
+      direction: 'i_paid_friend',
+      amount: 200,
+      dateISO: '2026-12-12',
+      createdAt: '2026-12-12T15:30:00+05:30', // exact same epoch 10:00 UTC!
+    });
+
+    const rahul = getFriendLedgers(state, '2026-12-12').ledgers[0];
+    expect(rahul.netBalance).toBe(0);
+    expect(rahul.timeline[0].kind).toBe('settlement'); // newest-first -> settlement after expense
+    expect(rahul.timeline[1].kind).toBe('expense');
+    expect(rahul.timeline[0].runningBalanceAfter).toBe(0);
+    expect(rahul.timeline[1].runningBalanceAfter).toBe(-200);
+  });
+
+  it('uses correct sign for legacy netSettledInCycle in buildWhatsAppSummaryNote', () => {
+    const state = createEmptyState();
+    state.friends.push({
+      id: 'fr_dev',
+      name: 'Dev',
+      colorToken: 'tangerine',
+      createdAt: '2026-12-01T10:00:00Z',
+    });
+    const note = buildWhatsAppSummaryNote(
+      {
+        friend: state.friends[0],
+        netBalance: 100,
+        status: 'to_collect',
+        lastActivityDateISO: '2026-12-14',
+        contextSubtitle: 'Pizza',
+        simplification: {
+          grossOwedToMe: 300,
+          grossIOwe: 140,
+          mutualOffset: 140,
+          netSettledInCycle: -60, // Dev paid ₹60 (negative delta)
+          carriedFromPrevSettlement: 0,
+          lastSettlementDateISO: null,
+          hasPriorSettlementBoundary: false,
+          owedToMeItems: [],
+          iOweItems: [],
+        },
+        timeline: [],
+      },
+      '₹',
+    );
+    expect(note).toContain('Owed to you: +₹300');
+    expect(note).toContain('You owe: −₹140');
+    expect(note).toContain('Settled in cycle: −₹60');
+    expect(note).toContain('*Net: Dev owes you ₹100*');
+  });
+
+  it('computes Largest-Remainder category percentages summing to 100%, excludes orphaned splits, and guards monthKey', () => {
+    const state = createEmptyState();
+    state.friends.push({
+      id: 'fr_real',
+      name: 'Real',
+      colorToken: 'sage',
+      createdAt: '2026-12-01T10:00:00Z',
+    });
+    state.expenses.push(
+      {
+        id: 'e1',
+        type: 'solo',
+        title: 'A',
+        category: 'food',
+        dateISO: '2026-12-01',
+        totalAmount: 100,
+        myShare: 100,
+        splits: [],
+        createdAt: '2026-12-01T09:00:00Z',
+      },
+      {
+        id: 'e2',
+        type: 'solo',
+        title: 'B',
+        category: 'travel',
+        dateISO: '2026-12-02',
+        totalAmount: 100,
+        myShare: 100,
+        splits: [],
+        createdAt: '2026-12-02T09:00:00Z',
+      },
+      {
+        id: 'e3',
+        type: 'i_paid',
+        title: 'C',
+        category: 'snacks',
+        dateISO: '2026-12-03',
+        totalAmount: 300,
+        myShare: 100,
+        splits: [
+          { friendId: 'fr_real', amount: 100 },
+          { friendId: 'fr_deleted_orphan', amount: 100 },
+        ],
+        createdAt: '2026-12-03T09:00:00Z',
+      },
+    );
+
+    const summary = getMonthlySummary(state, '2026-12');
+    const sumPct = summary.categoryBreakdown.reduce((acc, c) => acc + c.percent, 0);
+    expect(sumPct).toBe(100);
+    expect(summary.totalLentToFriends).toBe(100); // orphan excluded
+
+    const invalidMonth = getMonthlySummary(state, 'bad-key');
+    expect(invalidMonth.dailySeries.length).toBe(30);
+  });
+
+  it('conserves exact integer paise across uneven ₹100 / 3 circle splits with zero orphan nodes', () => {
+    const state = createEmptyState();
+    state.friends.push(
+      { id: 'fr_a', name: 'Aman', colorToken: 'sage', createdAt: '2026-12-01T00:00:00Z' },
+      { id: 'fr_b', name: 'Dev', colorToken: 'lavender', createdAt: '2026-12-01T00:00:00Z' },
+    );
+    const shares = splitEqually(100, 3);
+    state.expenses.push({
+      id: 'exp_100_3',
+      type: 'i_paid',
+      title: 'Split tea',
+      category: 'snacks',
+      dateISO: '2026-12-10',
+      totalAmount: 100,
+      myShare: shares[0],
+      splits: [
+        { friendId: 'fr_a', amount: shares[1] },
+        { friendId: 'fr_b', amount: shares[2] },
+      ],
+      createdAt: '2026-12-10T10:00:00Z',
+    });
+
+    const plan = computeCircleSimplification(state);
+    const netSumPaise = plan.netPositions.reduce((acc, n) => acc + toPaise(n.netBalance), 0);
+    expect(netSumPaise).toBe(0);
+    expect(plan.rawEdges).toHaveLength(2);
+    expect(plan.netPositions).toHaveLength(3);
+    expect(buildSettlementRecord('fr_a', 0, 10)).toBeNull();
   });
 });

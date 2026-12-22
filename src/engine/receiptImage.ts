@@ -10,7 +10,7 @@ import {
   getThemeTokens,
   type PaletteTokens,
 } from '../design/tokens';
-import { formatCurrency } from './currency';
+import { formatCurrency, toPaise } from './currency';
 import { formatRelativeDateLabel, getOpenCycleItems } from './ledger';
 
 export interface ReceiptThemeOptions {
@@ -266,15 +266,25 @@ export function renderFriendReceiptPngBase64(
     const items = allItems.slice(-10);
     const extraCount = Math.max(0, allItems.length - items.length);
     const { friend, netBalance, simplification } = ledger;
-    const hasSettled = Math.abs(simplification.netSettledInCycle) >= 0.01;
+    const carried = simplification.carriedFromPrevSettlement ?? 0;
+    const hasCarried = toPaise(carried) !== 0;
+    const hasSettled = toPaise(simplification.netSettledInCycle) !== 0;
     const hasReconciliation =
-      simplification.mutualOffset > 0 || hasSettled;
+      simplification.mutualOffset > 0 || hasCarried || hasSettled;
 
     const reconLines: Array<{ label: string; sign: '' | '+' | '−'; amount: number; color: string }> = [];
     if (hasReconciliation) {
+      if (hasCarried) {
+        reconLines.push({
+          label: 'After prev. settlement',
+          sign: carried > 0 ? '+' : '−',
+          amount: Math.abs(carried),
+          color: carried > 0 ? tokens.collectFg : tokens.oweFg,
+        });
+      }
       if (simplification.grossOwedToMe > 0) {
         reconLines.push({
-          label: 'Owed to you',
+          label: hasCarried ? 'New owed to you' : 'Owed to you',
           sign: '+',
           amount: simplification.grossOwedToMe,
           color: tokens.collectFg,
@@ -282,7 +292,7 @@ export function renderFriendReceiptPngBase64(
       }
       if (simplification.grossIOwe > 0) {
         reconLines.push({
-          label: `You owe ${friend.name}`,
+          label: hasCarried ? 'New you owe' : `You owe ${friend.name}`,
           sign: '−',
           amount: simplification.grossIOwe,
           color: tokens.oweFg,
@@ -377,7 +387,10 @@ export function renderFriendReceiptPngBase64(
       17,
     );
 
-    const statusEyebrow = `${allItems.length} ${allItems.length === 1 ? 'entry' : 'entries'} in cycle`;
+    const statusEyebrow =
+      allItems.length === 0 && hasCarried
+        ? 'Remaining after settlement'
+        : `${allItems.length} ${allItems.length === 1 ? 'entry' : 'entries'} in cycle`;
     const statusHeadline = isSettled
       ? `All square`
       : isCollect
@@ -424,7 +437,15 @@ export function renderFriendReceiptPngBase64(
       ctx.textAlign = 'center';
       ctx.fillStyle = chrome.subtleText;
       ctx.font = '500 14px "Inter", system-ui, sans-serif';
-      ctx.fillText('All settled — no open entries.', width / 2, y + 26);
+      ctx.fillText(
+        isSettled
+          ? 'All settled — no open entries.'
+          : hasCarried
+            ? 'No new entries after previous settlement.'
+            : 'All settled — no open entries.',
+        width / 2,
+        y + 26,
+      );
       y += 62;
     } else {
       items.forEach((item, idx) => {

@@ -25,6 +25,7 @@ import { SettingsSheet } from './components/SettingsSheet';
 import { CircleSimplifySheet } from './components/CircleSimplifySheet';
 import { UpdateSheet } from './components/UpdateSheet';
 import { FeedbackSheet } from './components/FeedbackSheet';
+import { MathFixApologyDialog, shouldShowMathApology } from './components/MathFixApologyDialog';
 import { OnboardingOverlay } from './components/OnboardingOverlay';
 import type { Expense, ExpenseType } from './types/ledger';
 import { SPRING_EXPRESSIVE, SPRING_SHEET, TAB_GLIDE_TRANSITION } from './design/motion';
@@ -107,6 +108,9 @@ export function App() {
       return false;
     }
   });
+  const [apologyOpen, setApologyOpen] = useState<boolean>(() =>
+    shouldShowMathApology(state.expenses.length > 0 || state.settlements.length > 0),
+  );
 
   const handleOpenUpdates = useCallback(() => setUpdatesOpen(true), []);
   const handleCloseUpdates = useCallback(() => setUpdatesOpen(false), []);
@@ -120,6 +124,9 @@ export function App() {
   const handleDismissFeedbackNote = useCallback(() => {
     dismissFeedbackPrompt();
     setFeedbackNoteDismissed(true);
+  }, []);
+  const handleDismissApology = useCallback(() => {
+    setApologyOpen(false);
   }, []);
   const handleCompleteOnboarding = useCallback(() => {
     setOnboardingOpen(false);
@@ -172,6 +179,8 @@ export function App() {
     [friendLedgersData.ledgers, activeFriendId],
   );
 
+  const apologyVisible = apologyOpen && !onboardingOpen && !anySheetOpen;
+
   // Hardware Back / Esc stack dismissal
   useBackHandler(
     useMemo(
@@ -188,8 +197,18 @@ export function App() {
           },
         },
         { active: Boolean(activeFriendId), close: () => setActiveFriendId(null) },
+        { active: apologyVisible, close: handleDismissApology },
       ],
-      [updatesOpen, feedbackOpen, settingsOpen, simplifyOpen, activeFriendId, quickAddOpen],
+      [
+        apologyVisible,
+        handleDismissApology,
+        updatesOpen,
+        feedbackOpen,
+        settingsOpen,
+        simplifyOpen,
+        activeFriendId,
+        quickAddOpen,
+      ],
     ),
   );
 
@@ -620,6 +639,10 @@ export function App() {
         onFeedbackSaved={handleFeedbackSaved}
         onShowInfo={showInfoToast}
       />
+
+      <AnimatePresence>
+        {apologyVisible && <MathFixApologyDialog onDismiss={handleDismissApology} />}
+      </AnimatePresence>
     </div>
     </MotionConfig>
   );

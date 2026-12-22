@@ -13,17 +13,17 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '1.1.8',
-  versionCode: 10,
+  version: '1.1.9',
+  versionCode: 11,
   githubRepo: 'ManasSoni-2009/expend',
   supportEmail: 'manassoni009@gmail.com',
 } as const;
 
-export const CURRENT_RELEASE_NOTES_MD = `### What's new in v1.1.8
-- **Polished About & Changelog:** Structured release notes inside Preferences with one-tap **Star repo** and pre-filled **Issues & suggestions** links.
-- **Optional Rating & Feedback:** Private, zero-nag 1–5 star rating sheet with topic tags and explicit consent before attaching app info.
-- **Editorial Receipt Cards v2:** Redesigned Friend and Group PNG receipts with single-surface matte cards, perforation rules, monogram avatars, and complete partial-settlement math.
-- **Fluid Preferences & Play Quality:** Smooth grid accordions, gliding currency pill, animated theme swatch rings, \`prefers-reduced-motion\` support, pinch-zoom accessibility, and OAuth token Auto Backup exclusion.`;
+export const CURRENT_RELEASE_NOTES_MD = `### What's new in v1.1.9
+- **Strict Post-Settlement Cycles:** People relations, \`FriendDrawer\`, WhatsApp summaries, and Receipt PNGs now exclude all entries from or before the latest settlement, folding any unpaid partial residual cleanly into **Carried after prev. settlement**.
+- **Exact Integer-Paise Engine:** Rebuilt ledger totals, circle simplification, smart offsets, and currency rounding in exact minor units (no \`-0\`, no \`₹0.01\` orphan nodes, symmetric rounding, and Largest-Remainder category percentages summing to \`100%\`).
+- **Safe Settle & Split Validation:** Eliminated stale-closure double-settlement races, fixed the inverted settlement sign in WhatsApp notes, tightened custom splits to exact paise with one-tap **Auto-balance**, rejected negative/all-zero splits, and aligned chronological timezone sorting.
+- **Smart Parser Fixes:** Stopped ISO dates (\`2026-12-20\`) from parsing as expense amounts and added support for \`"Rahul owes 250"\`.`;
 
 /**
  * Connected Firebase project: Expend (`expend-ef2a8`).

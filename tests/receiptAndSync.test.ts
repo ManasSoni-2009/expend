@@ -15,6 +15,12 @@ import {
   parseCloudBackupEnvelope,
 } from '../src/engine/firebaseGoogleSync';
 import { shareReceiptWithImage } from '../src/engine/receiptImage';
+import {
+  APOLOGY_STORAGE_KEY,
+  hasSeenMathApology,
+  markMathApologySeen,
+  shouldShowMathApology,
+} from '../src/components/MathFixApologyDialog';
 import { createDemoState } from './fixtures/sampleState';
 
 describe('Production Clean Slate, Breakdown Notes & Cloud Sync Envelope', () => {
@@ -90,6 +96,46 @@ describe('Production Clean Slate, Breakdown Notes & Cloud Sync Envelope', () => 
       expect(outcome).toBe('shared');
       expect(called).toHaveLength(1);
       expect(called[0]?.title).toBe('expend · Rahul');
+    } finally {
+      if (prevWindow === undefined) {
+        delete g.window;
+      } else {
+        g.window = prevWindow;
+      }
+    }
+  });
+
+  it('gates v1.1.9 apology dialog strictly to existing users once per version', () => {
+    const g = globalThis as unknown as {
+      window?: { localStorage?: Storage };
+    };
+    const prevWindow = g.window;
+    const store = new Map<string, string>();
+    g.window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() {
+          return store.size;
+        },
+      },
+    };
+    try {
+      expect(hasSeenMathApology()).toBe(false);
+      expect(shouldShowMathApology(false)).toBe(false); // fresh users do not see it
+      expect(shouldShowMathApology(true)).toBe(true); // users with existing entries see it once
+
+      markMathApologySeen();
+      expect(store.get(APOLOGY_STORAGE_KEY)).toBe('1');
+      expect(hasSeenMathApology()).toBe(true);
+      expect(shouldShowMathApology(true)).toBe(false); // never shows again
     } finally {
       if (prevWindow === undefined) {
         delete g.window;

@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeftRight,
@@ -20,7 +20,7 @@ import type {
 } from '../types/ledger';
 import { SPRING_SNAPPY } from '../design/motion';
 import { getFriendAvatarStyle, getGroupedCardRadiusClass } from '../design/tokens';
-import { formatCurrency } from '../engine/currency';
+import { formatCurrency, toPaise } from '../engine/currency';
 import { buildWhatsAppSummaryNote, formatRelativeDateLabel } from '../engine/ledger';
 import {
   ensureReceiptFonts,
@@ -64,13 +64,24 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [breakdownExpanded, setBreakdownExpanded] = useState(false);
+  const settleLockRef = useRef(false);
 
   useEffect(() => {
     setPartialOpen(false);
     setPartialInput('');
     setCopied(false);
     setBreakdownExpanded(false);
+    settleLockRef.current = false;
   }, [ledger?.friend.id, ledger?.netBalance]);
+
+  const handleFullSettleClick = () => {
+    if (!ledger || settleLockRef.current) return;
+    settleLockRef.current = true;
+    onSettle(ledger.friend.id, ledger.netBalance);
+    window.setTimeout(() => {
+      settleLockRef.current = false;
+    }, 500);
+  };
 
   const handleCopyNote = async () => {
     if (!ledger) return;
@@ -121,13 +132,17 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
 
   const handlePartialSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ledger) return;
+    if (!ledger || settleLockRef.current) return;
     const amt = parseFloat(partialInput);
     const maxAmt = Math.abs(ledger.netBalance);
-    if (!Number.isFinite(amt) || amt <= 0) return;
+    if (!Number.isFinite(amt) || toPaise(amt) <= 0) return;
+    settleLockRef.current = true;
     onSettle(ledger.friend.id, ledger.netBalance, Math.min(amt, maxAmt), 'Partial settlement');
     setPartialOpen(false);
     setPartialInput('');
+    window.setTimeout(() => {
+      settleLockRef.current = false;
+    }, 500);
   };
 
   return (
@@ -207,7 +222,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                         type="button"
                         whileTap={{ scale: 0.96, borderRadius: '18px' }}
                         transition={SPRING_SNAPPY}
-                        onClick={() => onSettle(ledger.friend.id, ledger.netBalance)}
+                        onClick={handleFullSettleClick}
                         className="primary-solid-btn flex-1 min-h-[48px] px-4 rounded-full font-display font-bold text-[14px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
@@ -293,7 +308,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                         type="number"
                         inputMode="decimal"
                         step="0.01"
-                        min="1"
+                        min="0.01"
                         max={Math.abs(ledger.netBalance)}
                         autoFocus
                         value={partialInput}
@@ -325,20 +340,46 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
               style={{ paddingBottom: 'max(1.75rem, var(--safe-bottom))' }}
             >
               {ledger.status !== 'settled' &&
-                (ledger.simplification.mutualOffset > 0 ||
-                  ledger.simplification.netSettledInCycle !== 0) && (
+                (() => {
+                  const carried = ledger.simplification.carriedFromPrevSettlement ?? 0;
+                  const hasCarried = toPaise(carried) !== 0;
+                  const hasSettledLegacy = toPaise(ledger.simplification.netSettledInCycle) !== 0;
+                  const showBreakdownCard =
+                    ledger.simplification.mutualOffset > 0 || hasCarried || hasSettledLegacy;
+                  if (!showBreakdownCard) return null;
+
+                  const hasExpandItems =
+                    ledger.simplification.owedToMeItems.length > 0 ||
+                    ledger.simplification.iOweItems.length > 0 ||
+                    hasCarried;
+                  const effectiveOwed =
+                    ledger.simplification.grossOwedToMe + (carried > 0 ? carried : 0);
+                  const effectiveIOwe =
+                    ledger.simplification.grossIOwe + (carried < 0 ? -carried : 0);
+                  const maxSide = Math.max(1, effectiveOwed, effectiveIOwe);
+                  const cancelPct = Math.min(
+                    100,
+                    Math.round((ledger.simplification.mutualOffset / maxSide) * 100),
+                  );
+                  const netPct = Math.min(
+                    100,
+                    Math.round((Math.abs(ledger.netBalance) / maxSide) * 100),
+                  );
+
+                  return (
                   <div className="rounded-[22px] p-4 matte-well space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--md-primary)]">
                         <ArrowLeftRight className="w-3.5 h-3.5" />
                         <span>
-                          {ledger.simplification.mutualOffset > 0
-                            ? 'Auto-Simplified Balance'
-                            : 'Cycle Breakdown'}
+                          {hasCarried
+                            ? 'Post-Settlement Balance'
+                            : ledger.simplification.mutualOffset > 0
+                              ? 'Auto-Simplified Balance'
+                              : 'Cycle Breakdown'}
                         </span>
                       </div>
-                      {(ledger.simplification.owedToMeItems.length > 0 ||
-                        ledger.simplification.iOweItems.length > 0) && (
+                      {hasExpandItems && (
                         <button
                           type="button"
                           onClick={() => {
@@ -357,89 +398,120 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <div
-                        className="rounded-[16px] px-3 py-2"
-                        style={{ background: 'var(--md-collect-bg)' }}
-                      >
-                        <div
-                          className="text-[11px] font-medium"
-                          style={{ color: 'var(--md-collect-fg)' }}
+                    {hasCarried && (
+                      <div className="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 card-surface">
+                        <span className="text-[11.5px] font-medium text-[var(--md-on-surface-variant)]">
+                          Carried after prev. settlement
+                          {ledger.simplification.lastSettlementDateISO
+                            ? ` (${formatRelativeDateLabel(ledger.simplification.lastSettlementDateISO)})`
+                            : ''}
+                        </span>
+                        <span
+                          className="font-display font-bold text-[14.5px] tabular-nums shrink-0"
+                          style={{
+                            color: carried > 0 ? 'var(--md-collect-fg)' : 'var(--md-owe-fg)',
+                          }}
                         >
-                          They owe you
-                        </div>
-                        <div
-                          className="font-display font-bold text-[16px] tabular-nums mt-0.5"
-                          style={{ color: 'var(--md-collect-fg)' }}
-                        >
-                          +{formatCurrency(ledger.simplification.grossOwedToMe, currency)}
-                        </div>
+                          {carried > 0 ? '+' : '−'}
+                          {formatCurrency(Math.abs(carried), currency)}
+                        </span>
                       </div>
-                      <div
-                        className="rounded-[16px] px-3 py-2"
-                        style={{ background: 'var(--md-owe-bg)' }}
-                      >
-                        <div
-                          className="text-[11px] font-medium"
-                          style={{ color: 'var(--md-owe-fg)' }}
-                        >
-                          You owe {ledger.friend.name}
-                        </div>
-                        <div
-                          className="font-display font-bold text-[16px] tabular-nums mt-0.5"
-                          style={{ color: 'var(--md-owe-fg)' }}
-                        >
-                          −{formatCurrency(ledger.simplification.grossIOwe, currency)}
-                        </div>
-                      </div>
-                    </div>
+                    )}
 
-                    {ledger.simplification.mutualOffset > 0 && (() => {
-                      const maxSide = Math.max(
-                        1,
-                        ledger.simplification.grossOwedToMe,
-                        ledger.simplification.grossIOwe,
-                      );
-                      const cancelPct = Math.min(
-                        100,
-                        Math.round((ledger.simplification.mutualOffset / maxSide) * 100),
-                      );
-                      const netPct = Math.min(
-                        100,
-                        Math.round((Math.abs(ledger.netBalance) / maxSide) * 100),
-                      );
-                      return (
-                        <div className="space-y-1.5">
-                          <div className="h-2 w-full rounded-full overflow-hidden bg-[var(--md-surface-container)] flex">
+                    {(ledger.simplification.grossOwedToMe > 0 ||
+                      ledger.simplification.grossIOwe > 0) && (
+                      <div
+                        className={`grid gap-2 ${
+                          ledger.simplification.grossOwedToMe > 0 &&
+                          ledger.simplification.grossIOwe > 0
+                            ? 'grid-cols-2'
+                            : 'grid-cols-1'
+                        }`}
+                      >
+                        {ledger.simplification.grossOwedToMe > 0 && (
+                          <div
+                            className="rounded-[16px] px-3 py-2"
+                            style={{ background: 'var(--md-collect-bg)' }}
+                          >
                             <div
-                              style={{
-                                width: `${cancelPct}%`,
-                                background: 'color-mix(in srgb, var(--md-on-surface) 24%, transparent)',
-                              }}
-                              className="h-full"
-                            />
+                              className="text-[11px] font-medium"
+                              style={{ color: 'var(--md-collect-fg)' }}
+                            >
+                              {hasCarried ? 'New owed to you' : 'They owe you'}
+                            </div>
                             <div
-                              style={{
-                                width: `${netPct}%`,
-                                background:
-                                  ledger.netBalance > 0
-                                    ? 'var(--md-collect-fg)'
-                                    : 'var(--md-owe-fg)',
-                              }}
-                              className="h-full rounded-r-full"
-                            />
+                              className="font-display font-bold text-[16px] tabular-nums mt-0.5"
+                              style={{ color: 'var(--md-collect-fg)' }}
+                            >
+                              +{formatCurrency(ledger.simplification.grossOwedToMe, currency)}
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between text-[12px] text-[var(--md-on-surface-variant)]">
-                            <span>
-                              {formatCurrency(ledger.simplification.mutualOffset, currency)} offset automatically
-                            </span>
-                            <span className="font-display font-bold tabular-nums text-[var(--md-on-surface)]">
-                              = {formatCurrency(Math.abs(ledger.netBalance), currency)}
-                            </span>
+                        )}
+                        {ledger.simplification.grossIOwe > 0 && (
+                          <div
+                            className="rounded-[16px] px-3 py-2"
+                            style={{ background: 'var(--md-owe-bg)' }}
+                          >
+                            <div
+                              className="text-[11px] font-medium"
+                              style={{ color: 'var(--md-owe-fg)' }}
+                            >
+                              {hasCarried ? 'New you owe' : `You owe ${ledger.friend.name}`}
+                            </div>
+                            <div
+                              className="font-display font-bold text-[16px] tabular-nums mt-0.5"
+                              style={{ color: 'var(--md-owe-fg)' }}
+                            >
+                              −{formatCurrency(ledger.simplification.grossIOwe, currency)}
+                            </div>
                           </div>
+                        )}
+                      </div>
+                    )}
+
+                    {hasSettledLegacy && (
+                      <div className="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 card-surface">
+                        <span className="text-[11.5px] font-medium text-[var(--md-on-surface-variant)]">
+                          Recorded settlements
+                        </span>
+                        <span className="font-display font-bold text-[14px] tabular-nums text-[var(--md-primary)] shrink-0">
+                          {ledger.simplification.netSettledInCycle > 0 ? '+' : '−'}
+                          {formatCurrency(Math.abs(ledger.simplification.netSettledInCycle), currency)}
+                        </span>
+                      </div>
+                    )}
+
+                    {ledger.simplification.mutualOffset > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="h-2 w-full rounded-full overflow-hidden bg-[var(--md-surface-container)] flex">
+                          <div
+                            style={{
+                              width: `${cancelPct}%`,
+                              background: 'color-mix(in srgb, var(--md-on-surface) 24%, transparent)',
+                            }}
+                            className="h-full"
+                          />
+                          <div
+                            style={{
+                              width: `${netPct}%`,
+                              background:
+                                ledger.netBalance > 0
+                                  ? 'var(--md-collect-fg)'
+                                  : 'var(--md-owe-fg)',
+                            }}
+                            className="h-full rounded-r-full"
+                          />
                         </div>
-                      );
-                    })()}
+                        <div className="flex items-center justify-between text-[12px] text-[var(--md-on-surface-variant)]">
+                          <span>
+                            {formatCurrency(ledger.simplification.mutualOffset, currency)} offset
+                          </span>
+                          <span className="font-display font-bold tabular-nums text-[var(--md-on-surface)]">
+                            Net {formatCurrency(Math.abs(ledger.netBalance), currency)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
                     <AnimatePresence>
                       {breakdownExpanded && (
@@ -451,6 +523,22 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                           style={{ transformOrigin: 'top center' }}
                           className="border-t border-[color-mix(in_srgb,var(--md-on-surface)_8%,transparent)] pt-2.5 space-y-1.5 text-xs"
                         >
+                          {hasCarried && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[var(--md-on-surface-variant)] truncate">
+                                After prev. settlement
+                              </span>
+                              <span
+                                className="font-semibold tabular-nums shrink-0"
+                                style={{
+                                  color: carried > 0 ? 'var(--md-collect-fg)' : 'var(--md-owe-fg)',
+                                }}
+                              >
+                                {carried > 0 ? '+' : '−'}
+                                {formatCurrency(Math.abs(carried), currency)}
+                              </span>
+                            </div>
+                          )}
                           {ledger.simplification.owedToMeItems.map((it) => (
                             <div key={it.id} className="flex items-center justify-between gap-2">
                               <span className="text-[var(--md-on-surface-variant)] truncate">
@@ -477,10 +565,10 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                               </span>
                             </div>
                           ))}
-                          {ledger.simplification.netSettledInCycle !== 0 && (
+                          {hasSettledLegacy && (
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[var(--md-on-surface-variant)] truncate">
-                                Partial settlements in cycle
+                                Recorded settlements
                               </span>
                               <span className="font-semibold tabular-nums text-[var(--md-primary)] shrink-0">
                                 {ledger.simplification.netSettledInCycle > 0 ? '+' : '−'}
@@ -503,7 +591,8 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                       )}
                     </AnimatePresence>
                   </div>
-                )}
+                  );
+                })()}
 
               <div className="space-y-2.5">
                 <div className="text-[12.5px] font-medium text-[var(--md-on-surface-variant)] px-0.5">
@@ -526,7 +615,14 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                       />
                     )}
 
-                    {ledger.timeline.map((item) => {
+                    {(() => {
+                      const firstBoundaryIdx = ledger.timeline.findIndex(
+                        (it) => it.kind === 'settlement' || toPaise(it.runningBalanceAfter) === 0,
+                      );
+                      return ledger.timeline.map((item, idx) => {
+                      const showCycleStart = firstBoundaryIdx > 0 && idx === 0;
+                      const showEarlierDivider = firstBoundaryIdx >= 0 && idx === firstBoundaryIdx;
+                      const isEarlier = firstBoundaryIdx >= 0 && idx >= firstBoundaryIdx;
                       const isSettlement = item.kind === 'settlement';
                       const canEditExpense = Boolean(
                         !isSettlement && item.sourceExpenseId && onEditExpense,
@@ -545,33 +641,49 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                             : `You owe ${formatCurrency(Math.abs(item.runningBalanceAfter), currency)}`;
 
                       return (
-                        <div
-                          key={item.id}
-                          onClick={() => {
-                            if (canEditExpense && item.sourceExpenseId) {
-                              triggerHaptic('tick');
-                              onEditExpense?.(item.sourceExpenseId);
-                            }
-                          }}
-                          role={canEditExpense ? 'button' : undefined}
-                          tabIndex={canEditExpense ? 0 : undefined}
-                          onKeyDown={(e) => {
-                            if (
-                              canEditExpense &&
-                              item.sourceExpenseId &&
-                              (e.key === 'Enter' || e.key === ' ')
-                            ) {
-                              e.preventDefault();
-                              triggerHaptic('tick');
-                              onEditExpense?.(item.sourceExpenseId);
-                            }
-                          }}
-                          className={`relative rounded-[18px] px-3.5 py-2.5 flex items-center justify-between gap-3 ${
-                            canEditExpense
-                              ? 'hover:bg-[color-mix(in_srgb,var(--md-on-surface)_5%,transparent)] cursor-pointer transition-colors'
-                              : ''
-                          }`}
-                        >
+                        <React.Fragment key={item.id}>
+                          {showCycleStart && (
+                            <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--md-primary)] px-1 pb-0.5">
+                              Current cycle
+                            </div>
+                          )}
+                          {showEarlierDivider && (
+                            <div className="flex items-center gap-2 pt-1 pb-0.5 px-1">
+                              <div className="flex-1 h-[1px] bg-[color-mix(in_srgb,var(--md-on-surface)_10%,transparent)]" />
+                              <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--md-on-surface-variant)] shrink-0">
+                                Earlier (settled)
+                              </span>
+                              <div className="flex-1 h-[1px] bg-[color-mix(in_srgb,var(--md-on-surface)_10%,transparent)]" />
+                            </div>
+                          )}
+                          <div
+                            onClick={() => {
+                              if (canEditExpense && item.sourceExpenseId) {
+                                triggerHaptic('tick');
+                                onEditExpense?.(item.sourceExpenseId);
+                              }
+                            }}
+                            role={canEditExpense ? 'button' : undefined}
+                            tabIndex={canEditExpense ? 0 : undefined}
+                            onKeyDown={(e) => {
+                              if (
+                                canEditExpense &&
+                                item.sourceExpenseId &&
+                                (e.key === 'Enter' || e.key === ' ')
+                              ) {
+                                e.preventDefault();
+                                triggerHaptic('tick');
+                                onEditExpense?.(item.sourceExpenseId);
+                              }
+                            }}
+                            className={`relative rounded-[18px] px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                              isEarlier ? 'opacity-72' : ''
+                            } ${
+                              canEditExpense
+                                ? 'hover:bg-[color-mix(in_srgb,var(--md-on-surface)_5%,transparent)] cursor-pointer transition-colors'
+                                : ''
+                            }`}
+                          >
                           {/* Connector dot aligned to vertical rail */}
                           <span
                             aria-hidden="true"
@@ -620,8 +732,10 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                             )}
                           </div>
                         </div>
+                        </React.Fragment>
                       );
-                    })}
+                    });
+                    })()}
                   </div>
                 )}
               </div>

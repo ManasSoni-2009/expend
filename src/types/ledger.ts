@@ -113,6 +113,10 @@ export interface FriendSimplification {
   grossIOwe: number;
   mutualOffset: number;
   netSettledInCycle: number;
+  /** Signed balance remaining right after the latest settlement boundary (0 after full settlement). */
+  carriedFromPrevSettlement: number;
+  lastSettlementDateISO: string | null;
+  hasPriorSettlementBoundary: boolean;
   owedToMeItems: SimplificationLineItem[];
   iOweItems: SimplificationLineItem[];
 }

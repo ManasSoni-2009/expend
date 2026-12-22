@@ -21,7 +21,7 @@ import type {
 } from '../types/ledger';
 import { SPRING_EXPRESSIVE, SPRING_SNAPPY } from '../design/motion';
 import { EXPENSE_CATEGORIES, formatRelativeDateLabel, getTodayISO } from '../engine/ledger';
-import { formatCurrency, roundCurrency, splitEqually } from '../engine/currency';
+import { formatCurrency, fromPaise, roundCurrency, splitEqually, toPaise } from '../engine/currency';
 import { parseSmartLine } from '../engine/smartParser';
 import { getFriendAvatarStyle, pickNextFriendColorToken } from '../design/tokens';
 import { getCategoryMeta } from './CategoryBadge';
@@ -145,9 +145,8 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
       if (editingExpense.type === 'friend_paid') {
         const payerId = editingExpense.paidByFriendId ?? friends[0]?.id ?? '';
         setPayerFriendId(payerId);
-        const coIds = editingExpense.splits
-          .map((s) => s.friendId)
-          .filter((fid) => fid !== payerId);
+        const coSplits = editingExpense.splits.filter((s) => s.friendId !== payerId);
+        const coIds = coSplits.map((s) => s.friendId);
 
         if (coIds.length > 0) {
           const meIncluded = editingExpense.myShare > 0;
@@ -155,18 +154,17 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
           const equalShares = splitEqually(editingExpense.totalAmount, totalPeople);
           const expectedMy = meIncluded ? equalShares[1] ?? 0 : 0;
           const coStart = meIncluded ? 2 : 1;
-          const expectedCo = equalShares[coStart] ?? 0;
           const isEqual =
-            Math.abs(editingExpense.myShare - expectedMy) <= 0.02 &&
-            editingExpense.splits.every((s) => Math.abs(s.amount - expectedCo) <= 0.02);
+            toPaise(editingExpense.myShare) === toPaise(expectedMy) &&
+            coSplits.every((s, idx) => toPaise(s.amount) === toPaise(equalShares[coStart + idx] ?? 0));
 
-          const coSum = editingExpense.splits.reduce((acc, s) => acc + s.amount, 0);
+          const coSum = fromPaise(coSplits.reduce((acc, s) => acc + toPaise(s.amount), 0));
           const payerOwn = Math.max(
             0,
-            roundCurrency(editingExpense.totalAmount - editingExpense.myShare - coSum),
+            fromPaise(toPaise(editingExpense.totalAmount) - toPaise(editingExpense.myShare) - toPaise(coSum)),
           );
           const map: Record<string, string> = {};
-          editingExpense.splits.forEach((s) => {
+          coSplits.forEach((s) => {
             map[s.friendId] = String(s.amount);
           });
 
@@ -396,7 +394,8 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
       }
 
       if (coFriendIds.length === 0) {
-        const share = roundCurrency(numericAmount / Math.max(2, friendPaidDivisor));
+        const shares = splitEqually(numericAmount, Math.max(2, friendPaidDivisor));
+        const share = shares[1] ?? shares[0] ?? 0;
         return {
           totalAmount: numericAmount,
           myShare: share,
@@ -427,26 +426,40 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
         };
       }
 
-      const payerOwnShare = roundCurrency(parseFloat(customPayerShareStr) || 0);
-      const myShare = includeMe ? roundCurrency(parseFloat(customMyShareStr) || 0) : 0;
-      const splits = coFriendIds.map((fid) => ({
-        friendId: fid,
-        amount: roundCurrency(parseFloat(customFriendStrs[fid] || '0') || 0),
+      const rawPayer = parseFloat(customPayerShareStr);
+      const rawMy = parseFloat(customMyShareStr);
+      const payerOwnShare = customPayerShareStr.trim() === '' ? 0 : roundCurrency(rawPayer);
+      const myShare = includeMe ? (customMyShareStr.trim() === '' ? 0 : roundCurrency(rawMy)) : 0;
+      const rawSplits = coFriendIds.map((fid) => {
+        const raw = customFriendStrs[fid] ?? '';
+        const val = raw.trim() === '' ? 0 : roundCurrency(parseFloat(raw));
+        return { friendId: fid, amount: val };
+      });
+      const hasNegative =
+        payerOwnShare < 0 ||
+        (includeMe && myShare < 0) ||
+        rawSplits.some((s) => s.amount < 0);
+      const splits = rawSplits.map((s) => ({
+        friendId: s.friendId,
+        amount: Math.max(0, s.amount),
       }));
-      const sum = roundCurrency(
-        payerOwnShare + myShare + splits.reduce((acc, s) => acc + s.amount, 0),
-      );
-      const mismatch = roundCurrency(numericAmount - sum);
+      const totalPaise = toPaise(numericAmount);
+      const sumPaise =
+        toPaise(payerOwnShare) +
+        toPaise(myShare) +
+        splits.reduce((acc, s) => acc + toPaise(s.amount), 0);
+      const mismatchPaise = totalPaise - sumPaise;
       return {
         totalAmount: numericAmount,
-        myShare,
+        myShare: Math.max(0, myShare),
         splits,
         valid:
-          numericAmount > 0 &&
+          totalPaise > 0 &&
           hasPayer &&
-          Math.abs(mismatch) <= 0.05 &&
+          !hasNegative &&
+          mismatchPaise === 0 &&
           (myShare > 0 || splits.some((s) => s.amount > 0)),
-        customMismatch: mismatch,
+        customMismatch: fromPaise(mismatchPaise),
       };
     }
 
@@ -479,19 +492,31 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
       };
     }
 
-    const myShare = includeMe ? roundCurrency(parseFloat(customMyShareStr) || 0) : 0;
-    const splits = coFriendIds.map((fid) => ({
-      friendId: fid,
-      amount: roundCurrency(parseFloat(customFriendStrs[fid] || '0') || 0),
+    const rawMy = parseFloat(customMyShareStr);
+    const myShare = includeMe ? (customMyShareStr.trim() === '' ? 0 : roundCurrency(rawMy)) : 0;
+    const rawSplits = coFriendIds.map((fid) => {
+      const raw = customFriendStrs[fid] ?? '';
+      const val = raw.trim() === '' ? 0 : roundCurrency(parseFloat(raw));
+      return { friendId: fid, amount: val };
+    });
+    const hasNegative = (includeMe && myShare < 0) || rawSplits.some((s) => s.amount < 0);
+    const splits = rawSplits.map((s) => ({
+      friendId: s.friendId,
+      amount: Math.max(0, s.amount),
     }));
-    const sum = roundCurrency(myShare + splits.reduce((acc, s) => acc + s.amount, 0));
-    const mismatch = roundCurrency(numericAmount - sum);
+    const totalPaise = toPaise(numericAmount);
+    const sumPaise = toPaise(myShare) + splits.reduce((acc, s) => acc + toPaise(s.amount), 0);
+    const mismatchPaise = totalPaise - sumPaise;
     return {
       totalAmount: numericAmount,
-      myShare,
+      myShare: Math.max(0, myShare),
       splits,
-      valid: Math.abs(mismatch) <= 0.05 && numericAmount > 0,
-      customMismatch: mismatch,
+      valid:
+        totalPaise > 0 &&
+        !hasNegative &&
+        mismatchPaise === 0 &&
+        (myShare > 0 || splits.some((s) => s.amount > 0)),
+      customMismatch: fromPaise(mismatchPaise),
     };
   }, [
     expenseType,
@@ -913,14 +938,75 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
               </div>
             );
           })}
-          {Math.abs(computedSplits.customMismatch) > 0.05 && (
-            <div
-              className="text-[11.5px] font-semibold text-right"
-              style={{ color: 'var(--md-owe-fg)' }}
-            >
-              {computedSplits.customMismatch > 0
-                ? `${formatCurrency(computedSplits.customMismatch, currency)} left to assign`
-                : `Over by ${formatCurrency(Math.abs(computedSplits.customMismatch), currency)}`}
+          {toPaise(computedSplits.customMismatch) !== 0 && (
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tick');
+                  const diffPaise = toPaise(computedSplits.customMismatch);
+                  if (expenseType === 'friend_paid') {
+                    const cur = Math.max(0, toPaise(parseFloat(customPayerShareStr) || 0));
+                    const next = cur + diffPaise;
+                    if (next >= 0) {
+                      setCustomPayerShareStr(String(fromPaise(next)));
+                      return;
+                    }
+                  } else if (includeMe) {
+                    const cur = Math.max(0, toPaise(parseFloat(customMyShareStr) || 0));
+                    const next = cur + diffPaise;
+                    if (next >= 0) {
+                      setCustomMyShareStr(String(fromPaise(next)));
+                      return;
+                    }
+                  }
+                  const lastFriendId = coFriendIds[coFriendIds.length - 1];
+                  if (lastFriendId) {
+                    const cur = Math.max(0, toPaise(parseFloat(customFriendStrs[lastFriendId] || '0') || 0));
+                    const next = cur + diffPaise;
+                    if (next >= 0) {
+                      setCustomFriendStrs((prev) => ({
+                        ...prev,
+                        [lastFriendId]: String(fromPaise(next)),
+                      }));
+                      return;
+                    }
+                  }
+                  // Fallback when single target would go negative: reset to exact equal split
+                  const totalPeople =
+                    (expenseType === 'friend_paid' ? 1 : 0) +
+                    coFriendIds.length +
+                    (includeMe ? 1 : 0);
+                  const eq = splitEqually(numericAmount, Math.max(1, totalPeople));
+                  let cursor = 0;
+                  if (expenseType === 'friend_paid') {
+                    setCustomPayerShareStr(String(eq[cursor++] ?? 0));
+                  }
+                  if (includeMe) {
+                    setCustomMyShareStr(String(eq[cursor++] ?? 0));
+                  }
+                  const nextMap: Record<string, string> = {};
+                  coFriendIds.forEach((fid) => {
+                    nextMap[fid] = String(eq[cursor++] ?? 0);
+                  });
+                  setCustomFriendStrs(nextMap);
+                }}
+                className="min-h-[28px] px-2.5 rounded-full text-[11px] font-bold cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--md-primary-container)',
+                  color: 'var(--md-on-primary-container)',
+                }}
+              >
+                Auto-balance
+              </button>
+              <div
+                className="text-[11.5px] font-semibold text-right tabular-nums"
+                style={{ color: 'var(--md-owe-fg)' }}
+              >
+                {computedSplits.customMismatch > 0
+                  ? `${formatCurrency(computedSplits.customMismatch, currency)} left to assign`
+                  : `Over by ${formatCurrency(Math.abs(computedSplits.customMismatch), currency)}`}
+              </div>
             </div>
           )}
         </div>

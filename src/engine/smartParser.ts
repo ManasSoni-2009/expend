@@ -271,8 +271,9 @@ export function parseSmartLine(rawInput: string, knownFriends: Friend[] = []): S
     dateHint = 'today';
   }
 
-  // Normalize currency markers & commas (keep '&' and '+' separated smartly)
+  // Normalize currency markers, strip ISO dates so "2026-12-20" never parses as amount, and clean punctuation
   let workStr = clean
+    .replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g, ' ')
     .replace(/[₹$€£]/g, ' ')
     .replace(/\s*,\s*/g, ' ')
     .replace(/\s*&\s*/g, ' and ');
@@ -283,7 +284,7 @@ export function parseSmartLine(rawInput: string, knownFriends: Friend[] = []): S
   let amount = 0;
   let amountMatchText = '';
 
-  if (mathMatch && !/^\d{4}-\d{1,2}-\d{1,2}$/.test(mathMatch[1].replace(/\s+/g, ''))) {
+  if (mathMatch) {
     const computed = evaluateSimpleArithmetic(mathMatch[1]);
     if (computed !== null) {
       amount = computed;
@@ -341,6 +342,13 @@ export function parseSmartLine(rawInput: string, knownFriends: Friend[] = []): S
     !categoryWordSet.has(friendPaidCandidate[1].toLowerCase())
       ? friendPaidCandidate[1]
       : null;
+  const friendOwesCandidate = workStr.match(/\b([A-Za-z][A-Za-z0-9_-]{1,18})\s+owes\b/i);
+  const friendOwesName =
+    friendOwesCandidate &&
+    !STOP_WORDS.has(friendOwesCandidate[1].toLowerCase()) &&
+    !categoryWordSet.has(friendOwesCandidate[1].toLowerCase())
+      ? friendOwesCandidate[1]
+      : null;
   const toPayOweMatch = workStr.match(/\b(?:to|owe|pay)\s+([A-Za-z][A-Za-z0-9_-]{1,18})\b/i);
   const hasSplitKeyword = /\bsplit\b|\bwith\b|\bamong\b/i.test(workStr);
   const hasSoloKeyword = /\bsolo\b|\bjust me\b|\bmyself\b/i.test(workStr);
@@ -365,6 +373,10 @@ export function parseSmartLine(rawInput: string, knownFriends: Friend[] = []): S
 
   if (iPaidStartMatch) {
     type = 'i_paid';
+  } else if (friendOwesName) {
+    type = 'i_paid';
+    includeMe = false;
+    pushFriend(friendOwesName);
   } else if (paidByMatch) {
     type = 'friend_paid';
     pushFriend(paidByMatch[1]);

@@ -20,7 +20,7 @@ import {
   SPRING_SNAPPY,
 } from '../design/motion';
 import { getFriendAvatarStyle, getGroupedCardRadiusClass } from '../design/tokens';
-import { formatCurrency } from '../engine/currency';
+import { formatCurrency, roundCurrency } from '../engine/currency';
 import { formatRelativeDateLabel } from '../engine/ledger';
 import { AnimatedAmount } from './AnimatedAmount';
 import { SwipeToSettleRow } from './SwipeToSettleRow';
@@ -70,7 +70,7 @@ export const PeopleView: React.FC<PeopleViewProps> = memo(({
 
   const activeLedgers = ledgers.filter((l) => l.status !== 'settled');
   const settledLedgers = ledgers.filter((l) => l.status === 'settled');
-  const netStanding = totalToCollect - totalToPay;
+  const netStanding = roundCurrency(totalToCollect - totalToPay);
 
   const showSimplifyStrip =
     circlePlan.paymentsSaved > 0 ||

@@ -2,6 +2,16 @@
 
 All notable releases for **expend** are documented here.
 
+## [v1.1.9] — 2026-12-22
+
+### Complete Math Engine Repair, Exact Post-Settlement Cycles & One-Time Apology Notice
+- **Strict Post-Settlement Cycle Boundary (`ledger.ts`, `types/ledger.ts`, `FriendDrawer`, `receiptImage.ts`):** Every relation, context subtitle, breakdown card, WhatsApp summary, and Receipt PNG now strictly excludes entries at or before the latest settlement (or zero balance). Unpaid residuals from partial settlements fold cleanly into a single **Carried after prev. settlement** line so `carried + newOwedToMe - newIOwe === netBalance` always holds, while the Timeline rail separates **Current cycle** from **Earlier (settled)**.
+- **Exact Minor-Unit (Paise) Math & Symmetric Rounding (`currency.ts`, `ledger.ts`):** Fixed asymmetric negative half-cent rounding (`-1.005 → -1.01`, eliminating `-0`), switched monthly summaries, friend ledgers, smart offsets, skew matrices, and circle simplification to integer paise, derived `netPositions` strictly from `rawEdges` (zero orphan `₹0.01` nodes), and applied the Largest-Remainder Method so monthly category percentages sum strictly to `100%`.
+- **Fixed Inverted WhatsApp Sign & Double-Settlement Races (`ledger.ts`, `useTabStore.ts`, `FriendDrawer`):** Fixed inverted `netSettledInCycle` sign formatting in `buildWhatsAppSummaryNote`, replaced `localeCompare` timestamp sorting with epoch-aware deterministic ordering (`expense` before `settlement` + monotonic timestamps/IDs), recomputed live balances inside `setState((prev) => ...)` for `settleFriend`, `settleTransfer`, and `applySmartOffset`, allowed `< 1` partial settlements (`min="0.01"`), and filtered orphaned `friendId`s in `getMonthlySummary.totalLentToFriends`.
+- **Strict Custom Split Validation & Parser Fixes (`QuickAddSheet.tsx`, `smartParser.ts`):** Tightened custom split tolerance from `0.05` to exact paise (`0`), rejected negative and all-zero custom splits, added one-tap **Auto-balance**, aligned anonymous divisor previews with `splitEqually`, stripped ISO dates (`2026-12-20`) before scanning numeric amounts, and added `"Rahul owes 250"` parsing.
+- **One-Time v1.1.9 Apology Notice (`MathFixApologyDialog.tsx`):** Added a version-scoped, one-time apology dialog shown strictly once on `v1.1.9` to users who already have saved expenses or settlements (`expend_apology_seen_v1_1_9`).
+- Bumped release version to `v1.1.9` (`versionCode = 11`).
+
 ## [v1.1.8] — 2026-12-21
 
 ### About Overhaul, Optional Rating & Feedback, Editorial Receipts v2 & Play Quality

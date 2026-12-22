@@ -21,7 +21,7 @@ import { createEmptyState } from '../engine/defaults';
 import { hydrateFromIndexedDB, loadInitialStateSync, schedulePersistState } from '../engine/storage';
 import { applyThemeToDocument, pickNextFriendColorToken } from '../design/tokens';
 import { triggerHaptic } from '../design/haptics';
-import { formatCurrency } from '../engine/currency';
+import { formatCurrency, fromPaise, toPaise } from '../engine/currency';
 
 export interface UndoToastState {
   id: string;
@@ -235,25 +235,34 @@ export function useTabStore() {
   );
 
   const settleFriend = useCallback(
-    (friendId: string, netBalance: number, partialAmount?: number, note?: string) => {
-      const record = buildSettlementRecord(friendId, netBalance, partialAmount, getTodayISO(), note);
-      if (!record) return;
-
+    (friendId: string, _staleNetBalance: number, partialAmount?: number, note?: string) => {
       setState((prev) => {
-        const friendName = prev.friends.find((f) => f.id === friendId)?.name ?? 'friend';
+        const liveLedger = getFriendLedgers(prev).ledgers.find((l) => l.friend.id === friendId);
+        if (!liveLedger || toPaise(liveLedger.netBalance) === 0) {
+          return prev;
+        }
+        const record = buildSettlementRecord(
+          friendId,
+          liveLedger.netBalance,
+          partialAmount,
+          getTodayISO(),
+          note,
+        );
+        if (!record) return prev;
+
         const formatted = formatCurrency(record.amount, prev.settings.currency);
-        const msg =
-          partialAmount !== undefined && partialAmount < Math.abs(netBalance)
-            ? `Logged ${formatted} with ${friendName}`
-            : `Settled with ${friendName}`;
+        const isPartial = toPaise(record.amount) < Math.abs(toPaise(liveLedger.netBalance));
+        const msg = isPartial
+          ? `Logged ${formatted} with ${liveLedger.friend.name}`
+          : `Settled with ${liveLedger.friend.name}`;
         showUndoToast(msg, prev);
         setLiveAnnouncement(`${msg}, ${formatted}`);
+        triggerHaptic('confirm');
         return {
           ...prev,
           settlements: [record, ...prev.settlements],
         };
       });
-      triggerHaptic('confirm');
     },
     [showUndoToast],
   );
@@ -264,12 +273,23 @@ export function useTabStore() {
         const collectFriend = prev.friends.find((f) => f.id === collectFriendId);
         const payFriend = prev.friends.find((f) => f.id === payFriendId);
         if (!collectFriend || !payFriend) return prev;
+
+        const liveLedgers = getFriendLedgers(prev).ledgers;
+        const collectLedger = liveLedgers.find((l) => l.friend.id === collectFriendId);
+        const payLedger = liveLedgers.find((l) => l.friend.id === payFriendId);
+        const collectPaise = collectLedger ? toPaise(collectLedger.netBalance) : 0;
+        const payPaise = payLedger ? toPaise(payLedger.netBalance) : 0;
+        if (collectPaise <= 0 || payPaise >= 0) return prev;
+
+        const safeOffsetPaise = Math.min(toPaise(amount), collectPaise, Math.abs(payPaise));
+        if (safeOffsetPaise <= 0) return prev;
+
         const pair = buildSmartOffsetSettlements(
           collectFriendId,
           collectFriend.name,
           payFriendId,
           payFriend.name,
-          amount,
+          fromPaise(safeOffsetPaise),
           getTodayISO(),
         );
         if (!pair) return prev;
@@ -281,12 +301,12 @@ export function useTabStore() {
         setLiveAnnouncement(
           `Applied ${formatted} smart offset between ${collectFriend.name} and ${payFriend.name}`,
         );
+        triggerHaptic('confirm');
         return {
           ...prev,
           settlements: [...pair, ...prev.settlements],
         };
       });
-      triggerHaptic('confirm');
     },
     [showUndoToast],
   );
@@ -322,10 +342,25 @@ export function useTabStore() {
 
   const settleTransfer = useCallback(
     (fromId: string, toId: string, amount: number, note?: string) => {
-      const record = buildTransferSettlementRecord(fromId, toId, amount, getTodayISO(), note);
-      if (!record) return;
-
       setState((prev) => {
+        const livePlan = computeCircleSimplification(prev);
+        const liveEdge =
+          livePlan.rawEdges.find((e) => e.fromId === fromId && e.toId === toId) ??
+          livePlan.simplifiedTransfers.find((t) => t.fromId === fromId && t.toId === toId);
+        if (!liveEdge) return prev;
+
+        const safePaise = Math.min(toPaise(amount), toPaise(liveEdge.amount));
+        if (safePaise <= 0) return prev;
+
+        const record = buildTransferSettlementRecord(
+          fromId,
+          toId,
+          fromPaise(safePaise),
+          getTodayISO(),
+          note,
+        );
+        if (!record) return prev;
+
         const nameFor = (id: string) =>
           id === 'me' ? 'You' : prev.friends.find((f) => f.id === id)?.name ?? 'Friend';
         const formatted = formatCurrency(record.amount, prev.settings.currency);
@@ -335,12 +370,12 @@ export function useTabStore() {
             : `Settled ${nameFor(fromId)} → ${nameFor(toId)} (${formatted})`;
         showUndoToast(msg, prev);
         setLiveAnnouncement(msg);
+        triggerHaptic('confirm');
         return {
           ...prev,
           settlements: [record, ...prev.settlements],
         };
       });
-      triggerHaptic('confirm');
     },
     [showUndoToast],
   );
