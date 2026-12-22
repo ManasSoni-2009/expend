@@ -20,7 +20,7 @@ import type {
   SmartOffsetSuggestion,
   TabAppState,
 } from '../types/ledger';
-import { formatCurrency, fromPaise, roundCurrency, toPaise } from './currency';
+import { formatCurrency, fromPaise, toPaise } from './currency';
 
 let lastStampMs = 0;
 let idSequence = 0;
@@ -122,7 +122,7 @@ export function formatRelativeDateLabel(dateISO: string, referenceTodayISO = get
   }).format(d);
 }
 
-interface SortableLedgerEvent {
+export interface SortableLedgerEvent {
   id: string;
   dateISO: string;
   createdAt: string;
@@ -133,7 +133,7 @@ function eventKindOrder(kind?: 'expense' | 'settlement'): number {
   return kind === 'settlement' ? 1 : 0;
 }
 
-function compareEventsChronological(a: SortableLedgerEvent, b: SortableLedgerEvent): number {
+export function compareEventsChronological(a: SortableLedgerEvent, b: SortableLedgerEvent): number {
   if (a.dateISO !== b.dateISO) return a.dateISO.localeCompare(b.dateISO);
   const tA = parseCreatedAtEpoch(a.createdAt);
   const tB = parseCreatedAtEpoch(b.createdAt);
@@ -143,8 +143,12 @@ function compareEventsChronological(a: SortableLedgerEvent, b: SortableLedgerEve
   return a.id.localeCompare(b.id);
 }
 
+export function compareEventsNewestFirst(a: SortableLedgerEvent, b: SortableLedgerEvent): number {
+  return compareEventsChronological(b, a);
+}
+
 function sortNewestFirst<T extends SortableLedgerEvent>(items: T[]): T[] {
-  return [...items].sort((a, b) => compareEventsChronological(b, a));
+  return [...items].sort(compareEventsNewestFirst);
 }
 
 function sortChronological<T extends SortableLedgerEvent>(items: T[]): T[] {
@@ -314,9 +318,10 @@ export function getFriendLedgers(
 
   for (const exp of state.expenses) {
     if (exp.type === 'i_paid') {
-      const splitCount = exp.splits.length + (exp.myShare > 0 ? 1 : 0);
+      const splitCount = exp.splits.filter((sp) => toPaise(sp.amount) > 0).length + (toPaise(exp.myShare) > 0 ? 1 : 0);
       for (const sp of exp.splits) {
-        if (sp.amount <= 0) continue;
+        const spPaise = toPaise(sp.amount);
+        if (spPaise <= 0) continue;
         const list = eventsByFriend.get(sp.friendId);
         if (!list) continue;
         list.push({
@@ -326,7 +331,7 @@ export function getFriendLedgers(
           createdAt: exp.createdAt,
           title: exp.title,
           category: exp.category,
-          delta: roundCurrency(sp.amount),
+          delta: fromPaise(spPaise),
           totalBill: exp.totalAmount,
           myShare: exp.myShare,
           splitCount,
@@ -334,7 +339,8 @@ export function getFriendLedgers(
           sourceExpenseId: exp.id,
         });
       }
-    } else if (exp.type === 'friend_paid' && exp.paidByFriendId && exp.myShare > 0) {
+    } else if (exp.type === 'friend_paid' && exp.paidByFriendId && toPaise(exp.myShare) > 0) {
+      const sharePaise = toPaise(exp.myShare);
       const list = eventsByFriend.get(exp.paidByFriendId);
       if (list) {
         list.push({
@@ -344,9 +350,9 @@ export function getFriendLedgers(
           createdAt: exp.createdAt,
           title: exp.title,
           category: exp.category,
-          delta: roundCurrency(-exp.myShare),
+          delta: fromPaise(-sharePaise),
           totalBill: exp.totalAmount,
-          myShare: exp.myShare,
+          myShare: fromPaise(sharePaise),
           expenseType: exp.type,
           sourceExpenseId: exp.id,
         });
@@ -356,16 +362,17 @@ export function getFriendLedgers(
 
   for (const stl of state.settlements) {
     if (stl.direction === 'peer_to_peer') continue;
+    const stlPaise = toPaise(stl.amount);
     const list = eventsByFriend.get(stl.friendId);
-    if (!list || stl.amount <= 0) continue;
-    const delta = stl.direction === 'i_paid_friend' ? roundCurrency(stl.amount) : roundCurrency(-stl.amount);
+    if (!list || stlPaise <= 0) continue;
+    const deltaPaise = stl.direction === 'i_paid_friend' ? stlPaise : -stlPaise;
     list.push({
       id: stl.id,
       kind: 'settlement',
       dateISO: stl.dateISO,
       createdAt: stl.createdAt,
       title: stl.note?.trim() || (stl.direction === 'i_paid_friend' ? 'Settled up (You paid)' : 'Settled up (Paid you)'),
-      delta,
+      delta: fromPaise(deltaPaise),
       settlementDirection: stl.direction,
       sourceSettlementId: stl.id,
     });
@@ -444,12 +451,24 @@ export function getFriendLedgers(
     const effectiveIOwePaise = grossIOwePaise + (carriedPaise < 0 ? -carriedPaise : 0);
     const mutualOffsetPaise = Math.min(effectiveOwedPaise, effectiveIOwePaise);
 
+    const lastSettlementRawNote =
+      lastSettlementIndex >= 0
+        ? (state.settlements.find((s) => s.id === timelineChrono[lastSettlementIndex].sourceSettlementId)?.note?.trim() ?? null)
+        : null;
+    const priorBeforeLastSettlementPaise =
+      lastSettlementIndex > 0 ? (runningPaiseAtIdx[lastSettlementIndex - 1] ?? 0) : 0;
+    const lastSettlementDeltaPaise =
+      lastSettlementIndex >= 0 ? toPaise(timelineChrono[lastSettlementIndex].delta) : 0;
+
     const simplification: FriendSimplification = {
       grossOwedToMe: fromPaise(grossOwedToMePaise),
       grossIOwe: fromPaise(grossIOwePaise),
       mutualOffset: fromPaise(mutualOffsetPaise),
       netSettledInCycle: 0,
       carriedFromPrevSettlement: fromPaise(carriedPaise),
+      priorBeforeLastSettlement: fromPaise(priorBeforeLastSettlementPaise),
+      lastSettlementDelta: fromPaise(lastSettlementDeltaPaise),
+      lastSettlementNote: lastSettlementRawNote,
       lastSettlementDateISO,
       hasPriorSettlementBoundary,
       owedToMeItems: [...owedToMeItems].reverse(),
@@ -736,26 +755,48 @@ export function buildWhatsAppSummaryNote(
   const carriedPaise = toPaise(simplification.carriedFromPrevSettlement ?? 0);
   const hasCarried = carriedPaise !== 0;
   const hasSettledLegacy = toPaise(simplification.netSettledInCycle) !== 0;
+  const effectiveOwedPaise = toPaise(simplification.grossOwedToMe) + (carriedPaise > 0 ? carriedPaise : 0);
+  const effectiveIOwePaise = toPaise(simplification.grossIOwe) + (carriedPaise < 0 ? -carriedPaise : 0);
 
   const subtotalLines: string[] = [];
   if (simplification.mutualOffset > 0 || hasCarried || hasSettledLegacy) {
     if (hasCarried) {
+      const noteLower = (simplification.lastSettlementNote ?? '').toLowerCase();
+      const isPartialNote = noteLower.includes('partial') || /\bpart\b/.test(noteLower);
+      const isOffsetNote = noteLower.includes('offset') || noteLower.includes('simplified');
+      const carriedLabel = isPartialNote
+        ? 'After partial settlement'
+        : isOffsetNote
+          ? 'After group simplify'
+          : 'Prior balance carried';
       const cPrefix = carriedPaise > 0 ? '+' : '−';
       subtotalLines.push(
-        `After prev. settlement: ${cPrefix}${formatCurrency(
+        `${carriedLabel}: ${cPrefix}${formatCurrency(
           Math.abs(simplification.carriedFromPrevSettlement),
           currency,
         )}`,
       );
+      if (!isPartialNote && !isOffsetNote && toPaise(simplification.lastSettlementDelta ?? 0) !== 0) {
+        const pb = simplification.priorBeforeLastSettlement ?? 0;
+        const ld = simplification.lastSettlementDelta ?? 0;
+        subtotalLines.push(
+          `(${pb >= 0 ? '+' : '−'}${formatCurrency(Math.abs(pb), currency)} before ${ld >= 0 ? '+' : '−'}${formatCurrency(Math.abs(ld), currency)} settled)`,
+        );
+      }
     }
     if (toPaise(simplification.grossOwedToMe) > 0) {
       subtotalLines.push(
-        `Owed to you: +${formatCurrency(simplification.grossOwedToMe, currency)}`,
+        `${hasCarried ? 'New owed to you' : 'Owed to you'}: +${formatCurrency(simplification.grossOwedToMe, currency)}`,
       );
     }
     if (toPaise(simplification.grossIOwe) > 0) {
       subtotalLines.push(
-        `You owe: −${formatCurrency(simplification.grossIOwe, currency)}`,
+        `${hasCarried ? 'New you owe' : 'You owe'}: −${formatCurrency(simplification.grossIOwe, currency)}`,
+      );
+    }
+    if (hasCarried && effectiveOwedPaise > 0 && effectiveIOwePaise > 0) {
+      subtotalLines.push(
+        `Total: +${formatCurrency(fromPaise(effectiveOwedPaise), currency)} vs −${formatCurrency(fromPaise(effectiveIOwePaise), currency)}`,
       );
     }
     if (hasSettledLegacy) {
@@ -1250,6 +1291,77 @@ export function buildCircleRewriteSettlements(
   }
 
   return records;
+}
+
+/**
+ * Atomically settles a simplified (possibly relayed) transfer from CircleSimplificationPlan.
+ * If the transfer exceeds or differs from the direct raw edge between (fromId, toId),
+ * rewrites the transfer's connected component FIRST and links all adjustment records + the
+ * settlement itself under ONE shared offsetGroupId so 1-on-1 FriendLedgers never overshoot.
+ */
+export function buildSimplifiedTransferSettlements(
+  state: TabAppState,
+  fromId: string,
+  toId: string,
+  requestedAmount: number,
+  dateISO = getTodayISO(),
+): Settlement[] {
+  const plan = computeCircleSimplification(state);
+  const transfer = plan.simplifiedTransfers.find((t) => t.fromId === fromId && t.toId === toId);
+  if (!transfer) return [];
+
+  const safePaise = Math.min(toPaise(requestedAmount), toPaise(transfer.amount));
+  if (safePaise <= 0) return [];
+  const safeAmt = fromPaise(safePaise);
+
+  const directRaw = plan.rawEdges.find((e) => e.fromId === fromId && e.toId === toId);
+  const directRawPaise = directRaw ? toPaise(directRaw.amount) : 0;
+
+  // Simple direct edge matching the transfer amount -> no rewrite needed
+  if (directRawPaise >= safePaise) {
+    const rec = buildTransferSettlementRecord(fromId, toId, safeAmt, dateISO);
+    return rec ? [rec] : [];
+  }
+
+  // Relay / simplified transfer -> isolate connected component, rewrite atomically, then settle
+  const adj = new Map<string, string[]>();
+  for (const e of plan.rawEdges) {
+    if (!adj.has(e.fromId)) adj.set(e.fromId, []);
+    if (!adj.has(e.toId)) adj.set(e.toId, []);
+    adj.get(e.fromId)!.push(e.toId);
+    adj.get(e.toId)!.push(e.fromId);
+  }
+  const compSet = new Set<string>([fromId]);
+  const stack = [fromId];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    for (const nxt of adj.get(cur) ?? []) {
+      if (!compSet.has(nxt)) {
+        compSet.add(nxt);
+        stack.push(nxt);
+      }
+    }
+  }
+  const compRawEdges = plan.rawEdges.filter((e) => compSet.has(e.fromId) && compSet.has(e.toId));
+  const compSimplified = plan.simplifiedTransfers.filter(
+    (t) => compSet.has(t.fromId) && compSet.has(t.toId),
+  );
+  const rewrites = buildCircleRewriteSettlements(compRawEdges, compSimplified, dateISO);
+  const payRec = buildTransferSettlementRecord(
+    fromId,
+    toId,
+    safeAmt,
+    dateISO,
+    'Settled simplified tab',
+  );
+  if (!payRec) return [];
+
+  const sharedGroupId =
+    rewrites[0]?.offsetGroupId ?? nextMonotonicStamp('grp').id;
+  return [
+    ...rewrites.map((r) => ({ ...r, offsetGroupId: sharedGroupId })),
+    { ...payRec, offsetGroupId: sharedGroupId },
+  ];
 }
 
 export function buildCirclePlanShareText(

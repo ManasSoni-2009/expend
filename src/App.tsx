@@ -179,6 +179,16 @@ export function App() {
     [friendLedgersData.ledgers, activeFriendId],
   );
 
+  const lastSettlementByFriendId = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const l of friendLedgersData.ledgers) {
+      if (l.simplification.lastSettlementDateISO) {
+        map[l.friend.id] = l.simplification.lastSettlementDateISO;
+      }
+    }
+    return map;
+  }, [friendLedgersData.ledgers]);
+
   const apologyVisible = apologyOpen && !onboardingOpen && !anySheetOpen;
 
   // Hardware Back / Esc stack dismissal
@@ -524,6 +534,7 @@ export function App() {
         initialType={quickAddInitialType}
         editingExpense={editingExpense}
         friends={state.friends}
+        lastSettlementByFriendId={lastSettlementByFriendId}
         currency={state.settings.currency}
         mode={state.settings.mode}
         onClose={handleCloseQuickAdd}

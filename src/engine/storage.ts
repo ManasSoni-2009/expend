@@ -1,6 +1,6 @@
 import type { TabAppState } from '../types/ledger';
 import { createEmptyState } from './defaults';
-import { formatCurrency } from './currency';
+import { formatCurrency, roundCurrency } from './currency';
 
 const STORAGE_KEY = 'expend_ledger_state_v1';
 const LEGACY_STORAGE_KEY = 'tab_ledger_state_v1';
@@ -21,13 +21,60 @@ function isValidState(candidate: unknown): candidate is TabAppState {
   );
 }
 
+function safeNonNegativeAmount(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) && n > 0 ? roundCurrency(n) : 0;
+}
+
+function normalizeLoadedState(raw: TabAppState): TabAppState {
+  const friends = raw.friends
+    .filter((f) => f && typeof f.id === 'string' && typeof f.name === 'string')
+    .map((f) => ({
+      ...f,
+      name: f.name.trim() || 'Friend',
+      createdAt: typeof f.createdAt === 'string' ? f.createdAt : new Date().toISOString(),
+    }));
+
+  const expenses = raw.expenses
+    .filter((e) => e && typeof e.id === 'string' && typeof e.dateISO === 'string')
+    .map((e) => ({
+      ...e,
+      totalAmount: safeNonNegativeAmount(e.totalAmount),
+      myShare: safeNonNegativeAmount(e.myShare),
+      splits: Array.isArray(e.splits)
+        ? e.splits
+            .filter((s) => s && typeof s.friendId === 'string')
+            .map((s) => ({
+              friendId: s.friendId,
+              amount: safeNonNegativeAmount(s.amount),
+            }))
+        : [],
+      createdAt: typeof e.createdAt === 'string' ? e.createdAt : new Date().toISOString(),
+    }));
+
+  const settlements = raw.settlements
+    .filter((s) => s && typeof s.id === 'string' && typeof s.friendId === 'string' && typeof s.dateISO === 'string')
+    .map((s) => ({
+      ...s,
+      amount: safeNonNegativeAmount(s.amount),
+      createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
+    }));
+
+  return {
+    ...raw,
+    friends,
+    expenses,
+    settlements,
+  };
+}
+
 export function loadInitialStateSync(): TabAppState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
       if (isValidState(parsed)) {
-        return parsed;
+        return normalizeLoadedState(parsed);
       }
     }
     const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
@@ -35,7 +82,7 @@ export function loadInitialStateSync(): TabAppState {
       const parsed: unknown = JSON.parse(legacyRaw);
       if (isValidState(parsed)) {
         window.localStorage.setItem(STORAGE_KEY, legacyRaw);
-        return parsed;
+        return normalizeLoadedState(parsed);
       }
     }
   } catch {
@@ -172,14 +219,14 @@ export function exportStateAsJSON(state: TabAppState): string {
 export function parseImportedJSON(raw: string): TabAppState | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (isValidState(parsed)) return parsed;
+    if (isValidState(parsed)) return normalizeLoadedState(parsed);
     if (
       parsed &&
       typeof parsed === 'object' &&
       'state' in parsed &&
       isValidState((parsed as { state: unknown }).state)
     ) {
-      return (parsed as { state: TabAppState }).state;
+      return normalizeLoadedState((parsed as { state: TabAppState }).state);
     }
     return null;
   } catch {

@@ -35,6 +35,7 @@ export const SwipeToSettleRow: React.FC<SwipeToSettleRowProps> = ({
   const revealOpacity = useTransform(dragX, [14, 72], [0, 1]);
   const revealScale = useTransform(dragX, [14, 88], [0.85, 1.04]);
   const draggingRef = useRef(false);
+  const settledOnceRef = useRef(false);
   const settleTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -115,7 +116,8 @@ export const SwipeToSettleRow: React.FC<SwipeToSettleRowProps> = ({
           window.setTimeout(() => {
             draggingRef.current = false;
           }, 80);
-          if (info.offset.x > 78 || info.velocity.x > 380) {
+          if (!settledOnceRef.current && (info.offset.x > 78 || info.velocity.x > 380)) {
+            settledOnceRef.current = true;
             triggerHaptic('confirm');
             onSettle(friendId, netBalance);
           }

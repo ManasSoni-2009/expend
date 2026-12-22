@@ -275,8 +275,16 @@ export function renderFriendReceiptPngBase64(
     const reconLines: Array<{ label: string; sign: '' | '+' | '−'; amount: number; color: string }> = [];
     if (hasReconciliation) {
       if (hasCarried) {
+        const noteLower = (simplification.lastSettlementNote ?? '').toLowerCase();
+        const isPartialNote =
+          noteLower.includes('partial') || /\bpart\b/.test(noteLower);
+        const carriedLabel = isPartialNote
+          ? 'After partial settlement'
+          : noteLower.includes('offset') || noteLower.includes('simplified')
+            ? 'After group simplify'
+            : 'Prior balance carried';
         reconLines.push({
-          label: 'After prev. settlement',
+          label: carriedLabel,
           sign: carried > 0 ? '+' : '−',
           amount: Math.abs(carried),
           color: carried > 0 ? tokens.collectFg : tokens.oweFg,
@@ -297,6 +305,18 @@ export function renderFriendReceiptPngBase64(
           amount: simplification.grossIOwe,
           color: tokens.oweFg,
         });
+      }
+      if (hasCarried && (simplification.grossOwedToMe > 0 || simplification.grossIOwe > 0)) {
+        const effOwed = simplification.grossOwedToMe + (carried > 0 ? carried : 0);
+        const effIOwe = simplification.grossIOwe + (carried < 0 ? -carried : 0);
+        if (effOwed > 0 && effIOwe > 0) {
+          reconLines.push({
+            label: `Total +${formatCurrency(effOwed, currency)} vs −${formatCurrency(effIOwe, currency)}`,
+            sign: netBalance >= 0 ? '+' : '−',
+            amount: Math.abs(netBalance),
+            color: tokens.onSurface,
+          });
+        }
       }
       if (hasSettled) {
         const sPos = simplification.netSettledInCycle > 0;

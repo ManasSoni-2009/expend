@@ -8,6 +8,7 @@ import type {
 import {
   buildCircleRewriteSettlements,
   buildSettlementRecord,
+  buildSimplifiedTransferSettlements,
   buildSmartOffsetSettlements,
   buildTransferSettlementRecord,
   computeCircleSimplification,
@@ -341,29 +342,51 @@ export function useTabStore() {
   );
 
   const settleTransfer = useCallback(
-    (fromId: string, toId: string, amount: number, note?: string) => {
+    (
+      fromId: string,
+      toId: string,
+      amount: number,
+      note?: string,
+      mode: 'direct' | 'simplified' = 'direct',
+    ) => {
       setState((prev) => {
         const livePlan = computeCircleSimplification(prev);
-        const liveEdge =
-          livePlan.rawEdges.find((e) => e.fromId === fromId && e.toId === toId) ??
-          livePlan.simplifiedTransfers.find((t) => t.fromId === fromId && t.toId === toId);
-        if (!liveEdge) return prev;
+        let newRecords = [];
+        let settledAmount = 0;
 
-        const safePaise = Math.min(toPaise(amount), toPaise(liveEdge.amount));
-        if (safePaise <= 0) return prev;
-
-        const record = buildTransferSettlementRecord(
-          fromId,
-          toId,
-          fromPaise(safePaise),
-          getTodayISO(),
-          note,
-        );
-        if (!record) return prev;
+        if (mode === 'simplified') {
+          newRecords = buildSimplifiedTransferSettlements(
+            prev,
+            fromId,
+            toId,
+            amount,
+            getTodayISO(),
+          );
+          if (newRecords.length === 0) return prev;
+          const payRec = newRecords[newRecords.length - 1];
+          settledAmount = payRec.amount;
+        } else {
+          const liveEdge = livePlan.rawEdges.find(
+            (e) => e.fromId === fromId && e.toId === toId,
+          );
+          if (!liveEdge) return prev;
+          const safePaise = Math.min(toPaise(amount), toPaise(liveEdge.amount));
+          if (safePaise <= 0) return prev;
+          const record = buildTransferSettlementRecord(
+            fromId,
+            toId,
+            fromPaise(safePaise),
+            getTodayISO(),
+            note,
+          );
+          if (!record) return prev;
+          newRecords = [record];
+          settledAmount = record.amount;
+        }
 
         const nameFor = (id: string) =>
           id === 'me' ? 'You' : prev.friends.find((f) => f.id === id)?.name ?? 'Friend';
-        const formatted = formatCurrency(record.amount, prev.settings.currency);
+        const formatted = formatCurrency(settledAmount, prev.settings.currency);
         const msg =
           fromId === 'me' || toId === 'me'
             ? `Settled ${formatted} with ${fromId === 'me' ? nameFor(toId) : nameFor(fromId)}`
@@ -373,7 +396,7 @@ export function useTabStore() {
         triggerHaptic('confirm');
         return {
           ...prev,
-          settlements: [record, ...prev.settlements],
+          settlements: [...newRecords, ...prev.settlements],
         };
       });
     },

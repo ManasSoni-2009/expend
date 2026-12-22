@@ -16,7 +16,7 @@ import {
   SPRING_SNAPPY,
 } from '../design/motion';
 import { getGroupedCardRadiusClass } from '../design/tokens';
-import { formatMonthLabel, formatRelativeDateLabel } from '../engine/ledger';
+import { compareEventsNewestFirst, formatMonthLabel, formatRelativeDateLabel } from '../engine/ledger';
 import { formatCurrency } from '../engine/currency';
 import { CategoryBadge, getCategoryMeta } from './CategoryBadge';
 import { AnimatedAmount } from './AnimatedAmount';
@@ -181,10 +181,22 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
       }
     }
 
-    return list.sort((a, b) => {
-      if (a.dateISO !== b.dateISO) return b.dateISO.localeCompare(a.dateISO);
-      return b.createdAt.localeCompare(a.createdAt);
-    });
+    return list.sort((a, b) =>
+      compareEventsNewestFirst(
+        {
+          id: a.kind === 'expense' ? a.expense.id : a.id,
+          dateISO: a.dateISO,
+          createdAt: a.createdAt,
+          kind: a.kind,
+        },
+        {
+          id: b.kind === 'expense' ? b.expense.id : b.id,
+          dateISO: b.dateISO,
+          createdAt: b.createdAt,
+          kind: b.kind,
+        },
+      ),
+    );
   }, [
     monthlySummary.expenses,
     monthlySummary.settlements,

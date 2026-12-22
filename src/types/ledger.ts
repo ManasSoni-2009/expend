@@ -115,6 +115,12 @@ export interface FriendSimplification {
   netSettledInCycle: number;
   /** Signed balance remaining right after the latest settlement boundary (0 after full settlement). */
   carriedFromPrevSettlement: number;
+  /** Signed running balance immediately before the latest settlement event. */
+  priorBeforeLastSettlement: number;
+  /** Signed delta applied by the latest settlement event. */
+  lastSettlementDelta: number;
+  /** Raw note on the latest settlement event (null for full "Settled up" taps). */
+  lastSettlementNote: string | null;
   lastSettlementDateISO: string | null;
   hasPriorSettlementBoundary: boolean;
   owedToMeItems: SimplificationLineItem[];

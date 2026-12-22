@@ -30,7 +30,13 @@ interface CircleSimplifySheetProps {
   mode?: ThemeMode;
   onClose: () => void;
   onApplyCircleRewrite: () => void;
-  onSettleTransfer: (fromId: string, toId: string, amount: number, note?: string) => void;
+  onSettleTransfer: (
+    fromId: string,
+    toId: string,
+    amount: number,
+    note?: string,
+    mode?: 'direct' | 'simplified',
+  ) => void;
   onApplyUserOffset: (collectFriendId: string, payFriendId: string, amount: number) => void;
   onShowInfo: (msg: string) => void;
 }
@@ -316,7 +322,13 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
                                   whileTap={{ scale: 0.9 }}
                                   transition={SPRING_SNAPPY}
                                   onClick={() => {
-                                    onSettleTransfer(tr.fromId, tr.toId, tr.amount);
+                                    onSettleTransfer(
+                                      tr.fromId,
+                                      tr.toId,
+                                      tr.amount,
+                                      undefined,
+                                      'simplified',
+                                    );
                                   }}
                                   aria-label={`Mark ${tr.fromName} to ${tr.toName} ${formatCurrency(tr.amount, currency)} paid`}
                                   className="w-9 h-9 rounded-full bg-[var(--md-surface-container)] flex items-center justify-center cursor-pointer"
@@ -404,7 +416,13 @@ export const CircleSimplifySheet: React.FC<CircleSimplifySheetProps> = memo(({
                                         <button
                                           type="button"
                                           onClick={() =>
-                                            onSettleTransfer(edge.fromId, edge.toId, edge.amount)
+                                            onSettleTransfer(
+                                              edge.fromId,
+                                              edge.toId,
+                                              edge.amount,
+                                              undefined,
+                                              'direct',
+                                            )
                                           }
                                           aria-label={`Settle ${edge.fromName} owes ${edge.toName} ${formatCurrency(edge.amount, currency)}`}
                                           className="w-8 h-8 rounded-full bg-[var(--md-surface-container)] flex items-center justify-center cursor-pointer text-[var(--md-on-surface-variant)] hover:text-[var(--md-collect-fg)]"

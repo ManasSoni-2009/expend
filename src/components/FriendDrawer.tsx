@@ -342,7 +342,8 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
               {ledger.status !== 'settled' &&
                 (() => {
                   const carried = ledger.simplification.carriedFromPrevSettlement ?? 0;
-                  const hasCarried = toPaise(carried) !== 0;
+                  const carriedPaise = toPaise(carried);
+                  const hasCarried = carriedPaise !== 0;
                   const hasSettledLegacy = toPaise(ledger.simplification.netSettledInCycle) !== 0;
                   const showBreakdownCard =
                     ledger.simplification.mutualOffset > 0 || hasCarried || hasSettledLegacy;
@@ -352,6 +353,24 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                     ledger.simplification.owedToMeItems.length > 0 ||
                     ledger.simplification.iOweItems.length > 0 ||
                     hasCarried;
+                  const noteLower = (ledger.simplification.lastSettlementNote ?? '').toLowerCase();
+                  const isPartialNote =
+                    noteLower.includes('partial') || /\bpart\b/.test(noteLower);
+                  const isOffsetNote =
+                    noteLower.includes('offset') || noteLower.includes('simplified');
+                  const carriedTitle = isPartialNote
+                    ? 'Left after partial settlement'
+                    : isOffsetNote
+                      ? 'After group simplify'
+                      : 'Prior balance carried';
+                  const priorAmt = ledger.simplification.priorBeforeLastSettlement ?? 0;
+                  const lastDelta = ledger.simplification.lastSettlementDelta ?? 0;
+                  const showPriorExplanation =
+                    hasCarried &&
+                    !isPartialNote &&
+                    !isOffsetNote &&
+                    toPaise(lastDelta) !== 0;
+
                   const effectiveOwed =
                     ledger.simplification.grossOwedToMe + (carried > 0 ? carried : 0);
                   const effectiveIOwe =
@@ -367,13 +386,13 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                   );
 
                   return (
-                  <div className="rounded-[22px] p-4 matte-well space-y-3">
+                  <div className="rounded-[22px] p-3.5 matte-well space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--md-primary)]">
                         <ArrowLeftRight className="w-3.5 h-3.5" />
                         <span>
                           {hasCarried
-                            ? 'Post-Settlement Balance'
+                            ? 'Balance Breakdown'
                             : ledger.simplification.mutualOffset > 0
                               ? 'Auto-Simplified Balance'
                               : 'Cycle Breakdown'}
@@ -400,12 +419,22 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
 
                     {hasCarried && (
                       <div className="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 card-surface">
-                        <span className="text-[11.5px] font-medium text-[var(--md-on-surface-variant)]">
-                          Carried after prev. settlement
-                          {ledger.simplification.lastSettlementDateISO
-                            ? ` (${formatRelativeDateLabel(ledger.simplification.lastSettlementDateISO)})`
-                            : ''}
-                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-semibold text-[var(--md-on-surface)] truncate">
+                            {carriedTitle}
+                            {ledger.simplification.lastSettlementDateISO
+                              ? ` · ${formatRelativeDateLabel(ledger.simplification.lastSettlementDateISO)}`
+                              : ''}
+                          </div>
+                          {showPriorExplanation && (
+                            <div className="text-[10.5px] text-[var(--md-on-surface-variant)] tabular-nums mt-0.5 truncate">
+                              {priorAmt >= 0 ? '+' : '−'}
+                              {formatCurrency(Math.abs(priorAmt), currency)} before{' '}
+                              {lastDelta >= 0 ? '+' : '−'}
+                              {formatCurrency(Math.abs(lastDelta), currency)} settled
+                            </div>
+                          )}
+                        </div>
                         <span
                           className="font-display font-bold text-[14.5px] tabular-nums shrink-0"
                           style={{
@@ -483,6 +512,26 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
 
                     {ledger.simplification.mutualOffset > 0 && (
                       <div className="space-y-1.5">
+                        {hasCarried && (
+                          <div className="flex items-center justify-between text-[11px] text-[var(--md-on-surface-variant)] tabular-nums px-0.5">
+                            <span>
+                              Total +{formatCurrency(effectiveOwed, currency)} vs −
+                              {formatCurrency(effectiveIOwe, currency)}
+                            </span>
+                            <span
+                              className="font-semibold"
+                              style={{
+                                color:
+                                  ledger.netBalance > 0
+                                    ? 'var(--md-collect-fg)'
+                                    : 'var(--md-owe-fg)',
+                              }}
+                            >
+                              {ledger.netBalance > 0 ? '+' : '−'}
+                              {formatCurrency(Math.abs(ledger.netBalance), currency)}
+                            </span>
+                          </div>
+                        )}
                         <div className="h-2 w-full rounded-full overflow-hidden bg-[var(--md-surface-container)] flex">
                           <div
                             style={{
@@ -502,9 +551,11 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                             className="h-full rounded-r-full"
                           />
                         </div>
-                        <div className="flex items-center justify-between text-[12px] text-[var(--md-on-surface-variant)]">
+                        <div className="flex items-center justify-between text-[12px] text-[var(--md-on-surface-variant)] tabular-nums">
                           <span>
-                            {formatCurrency(ledger.simplification.mutualOffset, currency)} offset
+                            {hasCarried
+                              ? `${formatCurrency(ledger.simplification.mutualOffset, currency)} of ${formatCurrency(maxSide, currency)} offset`
+                              : `${formatCurrency(ledger.simplification.mutualOffset, currency)} offset`}
                           </span>
                           <span className="font-display font-bold tabular-nums text-[var(--md-on-surface)]">
                             Net {formatCurrency(Math.abs(ledger.netBalance), currency)}
@@ -651,7 +702,12 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                             <div className="flex items-center gap-2 pt-1 pb-0.5 px-1">
                               <div className="flex-1 h-[1px] bg-[color-mix(in_srgb,var(--md-on-surface)_10%,transparent)]" />
                               <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--md-on-surface-variant)] shrink-0">
-                                Earlier (settled)
+                                {toPaise(ledger.simplification.carriedFromPrevSettlement ?? 0) !== 0
+                                  ? `Earlier (${formatCurrency(
+                                      Math.abs(ledger.simplification.carriedFromPrevSettlement),
+                                      currency,
+                                    )} carried)`
+                                  : 'Earlier (settled)'}
                               </span>
                               <div className="flex-1 h-[1px] bg-[color-mix(in_srgb,var(--md-on-surface)_10%,transparent)]" />
                             </div>

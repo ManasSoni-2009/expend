@@ -19,11 +19,11 @@ export const APP_BRAND = {
   supportEmail: 'manassoni009@gmail.com',
 } as const;
 
-export const CURRENT_RELEASE_NOTES_MD = `### What's new in v1.1.9
-- **Strict Post-Settlement Cycles:** People relations, \`FriendDrawer\`, WhatsApp summaries, and Receipt PNGs now exclude all entries from or before the latest settlement, folding any unpaid partial residual cleanly into **Carried after prev. settlement**.
-- **Exact Integer-Paise Engine:** Rebuilt ledger totals, circle simplification, smart offsets, and currency rounding in exact minor units (no \`-0\`, no \`₹0.01\` orphan nodes, symmetric rounding, and Largest-Remainder category percentages summing to \`100%\`).
-- **Safe Settle & Split Validation:** Eliminated stale-closure double-settlement races, fixed the inverted settlement sign in WhatsApp notes, tightened custom splits to exact paise with one-tap **Auto-balance**, rejected negative/all-zero splits, and aligned chronological timezone sorting.
-- **Smart Parser Fixes:** Stopped ISO dates (\`2026-12-20\`) from parsing as expense amounts and added support for \`"Rahul owes 250"\`.`;
+export const CURRENT_RELEASE_NOTES_MD = `### What's new in v1.1.9 (Locked Math Engine)
+- **Fixed Simplified Relay Settlements:** Settling a simplified group transfer in **Simplify tabs** now atomically rewrites its connected component under one shared Undo group before recording the payment—preventing 1-on-1 balances from overshooting (e.g., \`Settled up −₹44.50 → You owe ₹35\`).
+- **Crystal-Clear Post-Settlement Math:** \`FriendDrawer\`, WhatsApp notes, and Receipt PNGs now display **exact prior-balance cause** (\`+₹9.50 before −₹44.50 settled\`), explicit **\`Total +X vs −Y\`** reconciliation, accurate **\`₹48 of ₹55 offset\`** bar labels, and **\`Earlier (₹35 carried)\`** dividers (never mislabeling an unpaid carryover as *settled*).
+- **Exact Integer-Paise Engine & Hard Lock:** Unified all inclusion checks and \`InsightsView\` sorting onto exact paise + epoch timestamps, added inline backdate warnings in **Log expense**, sanitized JSON imports, added \`src/engine/mathInvariants.ts\`, and locked all **12 accounting invariants** behind a **600-step multi-party fuzz test suite**.
+- **One-Time Apology Notice:** Shown once in \`v1.1.9\` strictly for users who already have saved expenses or settlements.`;
 
 /**
  * Connected Firebase project: Expend (`expend-ef2a8`).

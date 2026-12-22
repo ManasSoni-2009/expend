@@ -541,8 +541,8 @@ describe('v1.1.9 Math Engine Regressions (All 10 Bugs)', () => {
     const waPartial = buildWhatsAppSummaryNote(rahul, '₹');
     expect(waPartial).toContain('Chai today');
     expect(waPartial).not.toContain('Old dinner');
-    expect(waPartial).toContain('After prev. settlement: −₹300');
-    expect(waPartial).toContain('You owe: −₹100');
+    expect(waPartial).toContain('After partial settlement: −₹300');
+    expect(waPartial).toContain('New you owe: −₹100');
     expect(waPartial).toContain('*Net: You owe Rahul ₹400*');
 
     // Full settlement of remaining ₹400, then new hangout ₹75
@@ -636,6 +636,9 @@ describe('v1.1.9 Math Engine Regressions (All 10 Bugs)', () => {
           mutualOffset: 140,
           netSettledInCycle: -60, // Dev paid ₹60 (negative delta)
           carriedFromPrevSettlement: 0,
+          priorBeforeLastSettlement: 0,
+          lastSettlementDelta: 0,
+          lastSettlementNote: null,
           lastSettlementDateISO: null,
           hasPriorSettlementBoundary: false,
           owedToMeItems: [],

@@ -35,6 +35,7 @@ interface QuickAddSheetProps {
   initialType?: ExpenseType;
   editingExpense: Expense | null;
   friends: Friend[];
+  lastSettlementByFriendId?: Record<string, string>;
   currency: CurrencySymbol;
   mode: ThemeMode;
   onClose: () => void;
@@ -67,6 +68,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
   initialType = 'solo',
   editingExpense,
   friends,
+  lastSettlementByFriendId,
   currency,
   mode,
   onClose,
@@ -1604,6 +1606,26 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                       </button>
                     </div>
                   )}
+                  {(() => {
+                    if (!lastSettlementByFriendId || expenseType === 'solo') return null;
+                    const affectedIds =
+                      expenseType === 'friend_paid'
+                        ? [payerFriendId].filter(Boolean)
+                        : coFriendIds;
+                    const shifted = affectedIds
+                      .map((id) => ({
+                        name: allAvailableFriends.find((f) => f.id === id)?.name ?? 'Friend',
+                        date: lastSettlementByFriendId[id],
+                      }))
+                      .filter((x): x is { name: string; date: string } => Boolean(x.date && dateISO <= x.date));
+                    if (shifted.length === 0) return null;
+                    const first = shifted[0];
+                    return (
+                      <p className="text-[11px] leading-snug text-[var(--md-on-surface-variant)] px-1 m-0">
+                        Dated on or before {first.name}’s last settlement ({formatRelativeDateLabel(first.date)}) — earlier balance will shift.
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
 
