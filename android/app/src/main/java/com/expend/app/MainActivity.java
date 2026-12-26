@@ -411,7 +411,9 @@ public class MainActivity extends Activity {
         if (webView == null || url == null || url.isEmpty()) return;
         final String quoted = JSONObject.quote(url);
         webView.post(() -> webView.evaluateJavascript(
-            "window.__expendOnDeepLink && window.__expendOnDeepLink(" + quoted + ");",
+            "(function(){var u=" + quoted + ";"
+            + "if(typeof window.__expendOnDeepLink==='function'){window.__expendOnDeepLink(u);}"
+            + "else{window.__expendPendingDeepLink=u;}})();",
             null
         ));
     }
@@ -1119,6 +1121,13 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "{}";
             }
+        }
+
+        @JavascriptInterface
+        public String consumePendingDeepLink() {
+            String url = pendingDeepLinkUrl;
+            pendingDeepLinkUrl = null;
+            return url != null ? url : "";
         }
 
         @JavascriptInterface

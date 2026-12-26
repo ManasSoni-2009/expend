@@ -28,12 +28,13 @@ import {
 } from './engine/feedback';
 import { getCrossGroupBreakdownForFriend } from './engine/groups';
 import { buildUpiPayUri, isValidUpiId, openUpiPaymentUri } from './engine/upi';
-import { exportFriendAsCSV } from './engine/storage';
+import { exportFriendAsCSV, flushPendingPersist } from './engine/storage';
 import { shiftMonthKey, buildWhatsAppSummaryNote } from './engine/ledger';
 import {
   fetchCircleDoc,
   flushCircleOutbox,
   joinLiveCircleWithInvite,
+  loadPendingInvite,
   mergeRemoteCircleRecords,
   parseCircleInviteUrl,
   pullLiveCircleSnapshot,
@@ -42,6 +43,7 @@ import {
   pushCircleExpenseWithHistory,
   pushCircleSettlements,
   resolvePerspectiveContext,
+  savePendingInvite,
   type CircleActivityEvent,
   type ParsedInviteLink,
   type RemoteCircleDoc,
@@ -144,6 +146,7 @@ export function App() {
   } = useTabStore();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [peopleSubTab, setPeopleSubTab] = useState<'friends' | 'groups'>('friends');
   const prevTabRef = useRef<ActiveTab>('home');
   const [tabDirection, setTabDirection] = useState<number>(1);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -158,7 +161,13 @@ export function App() {
   const [activityOpen, setActivityOpen] = useState(false);
   const [activityEvents, setActivityEvents] = useState<CircleActivityEvent[]>([]);
   const [hasUnreadActivity, setHasUnreadActivity] = useState(false);
-  const [pendingInvite, setPendingInvite] = useState<ParsedInviteLink | null>(null);
+  const [pendingInvite, setPendingInviteState] = useState<ParsedInviteLink | null>(() =>
+    loadPendingInvite(),
+  );
+  const setPendingInvite = useCallback((next: ParsedInviteLink | null) => {
+    savePendingInvite(next);
+    setPendingInviteState(next);
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -267,8 +276,25 @@ export function App() {
         openSafeExternalUrl(rawUrl);
       }
     };
-    const w = window as unknown as { __expendOnDeepLink?: (url: string) => void };
+    const w = window as unknown as {
+      __expendOnDeepLink?: (url: string) => void;
+      __expendPendingDeepLink?: string;
+    };
     w.__expendOnDeepLink = handleDeepLink;
+
+    // Drain any cold-start deep link buffered by MainActivity before React mounted
+    if (w.__expendPendingDeepLink) {
+      const buffered = w.__expendPendingDeepLink;
+      delete w.__expendPendingDeepLink;
+      handleDeepLink(buffered);
+    }
+    try {
+      const bridge = window.ExpendNativeBridge ?? window.TabNativeBridge;
+      const nativeUrl = (bridge as { consumePendingDeepLink?: () => string } | undefined)?.consumePendingDeepLink?.();
+      if (nativeUrl) handleDeepLink(nativeUrl);
+    } catch {
+      // Ignore missing native bridge on web
+    }
 
     // Cold-start web PWA ?join=<circleId>#k=... check
     if (window.location.search.includes('join=') || window.location.search.includes('c=')) {
@@ -285,7 +311,7 @@ export function App() {
     return () => {
       delete w.__expendOnDeepLink;
     };
-  }, []);
+  }, [setPendingInvite]);
 
   // Foreground 18-second poll strictly while a live GroupDrawer is open & visible (Spark-friendly)
   useEffect(() => {
@@ -388,7 +414,11 @@ export function App() {
   firebaseUidRef.current = cloudSync.account?.firebaseUid;
 
   const handleJoinInvite = useCallback(
-    async (params: { invite: ParsedInviteLink; displayName: string; slotId?: string }) => {
+    async (params: {
+      invite: ParsedInviteLink;
+      displayName: string;
+      slotId?: string;
+    }): Promise<{ ok: boolean; error?: string; requiresAuth?: boolean }> => {
       const res = await joinLiveCircleWithInvite({
         circleId: params.invite.circleId,
         inviteCode: params.invite.inviteCode,
@@ -398,25 +428,26 @@ export function App() {
       if (!res.ok) {
         triggerHaptic('reject');
         showInfoToast(res.error);
-        return;
+        return { ok: false, error: res.error, requiresAuth: res.requiresAuth };
       }
+      const myUid = res.uid || firebaseUidRef.current;
       const [circleDoc, snap] = await Promise.all([
         fetchCircleDoc(params.invite.circleId),
         pullLiveCircleSnapshot(params.invite.circleId),
       ]);
       if (circleDoc) circleDocsCacheRef.current.set(params.invite.circleId, circleDoc);
-      const ctx = resolvePerspectiveContext(circleDoc, firebaseUidRef.current);
+      const ctx = resolvePerspectiveContext(circleDoc, myUid);
       const latest = stateRef.current;
       const existingGroup = (latest.groups ?? []).find(
-        (g) => g.sharedCircleId === params.invite.circleId && !g.deletedAt,
+        (g) => g.sharedCircleId === params.invite.circleId || g.id === `grp_live_${params.invite.circleId}`,
       );
       const localGroupId = existingGroup?.id ?? `grp_live_${params.invite.circleId}`;
       const nextFriends: Friend[] = [...latest.friends];
-      const memberIds: string[] = [];
+      const memberIds: string[] = existingGroup ? [...existingGroup.memberIds] : [];
 
       if (circleDoc?.participantMap) {
         for (const [pid, pInfo] of Object.entries(circleDoc.participantMap)) {
-          if (pInfo.claimedByUid === cloudSync.account?.firebaseUid) continue;
+          if (myUid && pInfo.claimedByUid === myUid) continue;
           const localPid = pid === 'me' && ctx.ownerLocalFriendId ? ctx.ownerLocalFriendId : pid;
           if (!nextFriends.some((f) => f.id === localPid)) {
             nextFriends.push({
@@ -426,25 +457,44 @@ export function App() {
               createdAt: new Date().toISOString(),
               ...(pInfo.upiId ? { upiId: pInfo.upiId } : {}),
             });
+          } else {
+            const idx = nextFriends.findIndex((f) => f.id === localPid);
+            if (idx >= 0 && nextFriends[idx].deletedAt) {
+              nextFriends[idx] = { ...nextFriends[idx], deletedAt: null };
+            }
           }
           if (!memberIds.includes(localPid)) memberIds.push(localPid);
         }
       }
 
       const nowISO = new Date().toISOString();
-      const nextGroup: ExpenseGroup = existingGroup ?? {
-        id: localGroupId,
-        name: circleDoc?.name || params.invite.groupName || 'Shared Group',
-        kind: circleDoc?.kind || 'trip',
-        colorToken: circleDoc?.colorToken || 'sage',
-        memberIds,
-        simplifyDebts: circleDoc?.simplifyDebts !== false,
-        defaultCurrency: circleDoc?.defaultCurrency,
-        sharedCircleId: params.invite.circleId,
-        createdAt: nowISO,
-        updatedAt: nowISO,
-        deletedAt: null,
-      };
+      const nextGroup: ExpenseGroup = existingGroup
+        ? {
+            ...existingGroup,
+            name: circleDoc?.name || existingGroup.name || params.invite.groupName || 'Shared Group',
+            kind: circleDoc?.kind || existingGroup.kind,
+            colorToken: circleDoc?.colorToken || existingGroup.colorToken,
+            memberIds,
+            simplifyDebts: circleDoc?.simplifyDebts !== false,
+            defaultCurrency: circleDoc?.defaultCurrency ?? existingGroup.defaultCurrency,
+            sharedCircleId: params.invite.circleId,
+            archivedAt: null,
+            deletedAt: null,
+            updatedAt: nowISO,
+          }
+        : {
+            id: localGroupId,
+            name: circleDoc?.name || params.invite.groupName || 'Shared Group',
+            kind: circleDoc?.kind || 'trip',
+            colorToken: circleDoc?.colorToken || 'sage',
+            memberIds,
+            simplifyDebts: circleDoc?.simplifyDebts !== false,
+            defaultCurrency: circleDoc?.defaultCurrency,
+            sharedCircleId: params.invite.circleId,
+            createdAt: nowISO,
+            updatedAt: nowISO,
+            deletedAt: null,
+          };
       const baseWithGroup = {
         ...latest,
         friends: nextFriends,
@@ -457,12 +507,17 @@ export function App() {
           ? mergeRemoteCircleRecords(baseWithGroup, localGroupId, snap.expenses, snap.settlements, nextFriends, ctx)
           : baseWithGroup,
       );
+      window.setTimeout(() => flushPendingPersist(), 0);
+      setPeopleSubTab('groups');
+      prevTabRef.current = 'people';
       setActiveTab('people');
       setActiveGroupId(localGroupId);
+      setPendingInvite(null);
       triggerHaptic('confirm');
       showInfoToast(`Joined ${nextGroup.name}`);
+      return { ok: true };
     },
-    [cloudSync.account?.firebaseUid, replaceStateSilently, showInfoToast],
+    [replaceStateSilently, showInfoToast, setPendingInvite],
   );
 
   const getLiveCtxForCircle = useCallback(
@@ -814,7 +869,10 @@ export function App() {
   const handleCloseSimplify = useCallback(() => setSimplifyOpen(false), []);
   const handleCloseFriend = useCallback(() => setActiveFriendId(null), []);
   const handleOpenFriend = useCallback((fid: string) => setActiveFriendId(fid), []);
-  const handleOpenGroup = useCallback((gid: string) => setActiveGroupId(gid), []);
+  const handleOpenGroup = useCallback((gid: string) => {
+    setPeopleSubTab('groups');
+    setActiveGroupId(gid);
+  }, []);
   const handleCloseGroup = useCallback(() => setActiveGroupId(null), []);
   const handleOpenActivity = useCallback(() => {
     setHasUnreadActivity(false);
@@ -996,11 +1054,16 @@ export function App() {
                     circlePlan={circleSimplification}
                     currency={state.settings.currency}
                     mode={resolvedMode}
+                    activeSubTab={peopleSubTab}
+                    onSubTabChange={setPeopleSubTab}
                     onOpenFriend={handleOpenFriend}
                     onOpenGroup={handleOpenGroup}
                     onCreateGroup={(draft) => {
                       const created = createGroup(draft);
-                      if (created) setActiveGroupId(created.id);
+                      if (created) {
+                        setPeopleSubTab('groups');
+                        setActiveGroupId(created.id);
+                      }
                     }}
                     onSettleFriend={handleSettleFriend}
                     onAddFriend={addFriend}
@@ -1412,6 +1475,8 @@ export function App() {
           invite={pendingInvite}
           mode={resolvedMode}
           signedIn={Boolean(cloudSync.account)}
+          signingIn={cloudSync.status === 'signing_in'}
+          accountLabel={cloudSync.account?.email || cloudSync.account?.displayName}
           defaultDisplayName={state.settings.myDisplayName || cloudSync.account?.displayName}
           onSignIn={() => void cloudSync.signInWithGoogle()}
           onJoin={handleJoinInvite}
@@ -1456,9 +1521,9 @@ export function App() {
         />
 
         <AnimatePresence>
-          {onboardingOpen && (
+          {onboardingOpen && !pendingInvite && (
             <OnboardingOverlay
-              open={onboardingOpen}
+              open={onboardingOpen && !pendingInvite}
               currency={state.settings.currency}
               onComplete={handleCompleteOnboarding}
             />

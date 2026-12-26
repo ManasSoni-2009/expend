@@ -13,13 +13,18 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '2.0.0',
-  versionCode: 12,
+  version: '2.1.1',
+  versionCode: 13,
   githubRepo: 'ManasSoni-2009/expend',
   supportEmail: 'manassoni009@gmail.com',
 } as const;
 
-export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.0
+export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.1.1
+- **Fixed Live Group Invite Joins:** Fixed cold-start Android deep-link drop before React mount, preserved pending invites across Google Sign-In redirects on Web & Android, paused onboarding while an invite sheet is open, automatically switched **People → Groups** after joining (including trashed-group rejoin), and flushed joined groups immediately to device storage.
+- **Clear Sign-In Prompt & Inline Errors:** Joining a shared group when signed out now displays a clear **Sign in required** card and brings you straight back to the invite sheet. Failed joins stay open with an actionable inline error message instead of silently closing.
+- **Invite Link Hardening (\`j.html\`):** Fixed double URL decoding on group names containing \`%\`, accepted both \`?c=\` and \`?join=\`, and added sign-in guidance.
+
+### Highlights from Expend v2.0
 - **1-Tap UPI & Read-Only Web Receipt Links:** Add optional UPI IDs to embed scannable QR codes on Receipt PNGs, pay directly via Android UPI apps with a safe return-to-settle confirmation, and share zero-server \`r.html#...\` web breakdown links.
 - **Multi-Payer, 5 Split Modes & 100+ Currencies:** Log bills paid by multiple people, split by **Equal, Exact, %, Shares, or +/- Adjustments**, and record foreign travel receipts with locked live FX rates (0/2/3-decimal aware).
 - **Groups / Trips & Cross-Group Rollups:** Organize shared spaces under **People → Groups** with per-group Simplify toggles, archive trips, and view automatic global rollups per friend.

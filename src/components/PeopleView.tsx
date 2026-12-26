@@ -1,4 +1,4 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeftRight,
@@ -43,6 +43,8 @@ interface PeopleViewProps {
   currency: CurrencySymbol;
   mode: ThemeMode;
   initialSubTab?: 'friends' | 'groups';
+  activeSubTab?: 'friends' | 'groups';
+  onSubTabChange?: (next: 'friends' | 'groups') => void;
   onOpenFriend: (friendId: string) => void;
   onOpenGroup: (groupId: string) => void;
   onCreateGroup: (draft: { name: string; kind: GroupKind; memberIds: string[]; defaultCurrency?: string }) => void;
@@ -75,6 +77,8 @@ export const PeopleView: React.FC<PeopleViewProps> = memo(({
   currency,
   mode,
   initialSubTab = 'friends',
+  activeSubTab,
+  onSubTabChange,
   onOpenFriend,
   onOpenGroup,
   onCreateGroup,
@@ -84,7 +88,15 @@ export const PeopleView: React.FC<PeopleViewProps> = memo(({
   onPayUpi,
   onShareFriend,
 }) => {
-  const [subTab, setSubTab] = useState<'friends' | 'groups'>(initialSubTab);
+  const [localSubTab, setLocalSubTab] = useState<'friends' | 'groups'>(initialSubTab);
+  const subTab = activeSubTab ?? localSubTab;
+  const setSubTab = (next: 'friends' | 'groups') => {
+    setLocalSubTab(next);
+    onSubTabChange?.(next);
+  };
+  useEffect(() => {
+    if (activeSubTab) setLocalSubTab(activeSubTab);
+  }, [activeSubTab]);
   const [addingFriend, setAddingFriend] = useState(false);
   const [newName, setNewName] = useState('');
 

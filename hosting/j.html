@@ -79,23 +79,21 @@
   <body>
     <main class="card">
       <h1>Join live group</h1>
-      <p id="desc">You’ve been invited to share expenses in real time on expend — free, with zero daily limits.</p>
+      <p id="desc">You’ve been invited to share expenses in real time on expend — free, with zero daily limits. Sign in with Google after opening to join and sync.</p>
       <a class="btn" id="openWeb" href="./index.html">Open in expend Web</a>
       <a class="btn secondary" href="https://github.com/ManasSoni-2009/expend/releases/latest">Get Android APK</a>
     </main>
     <script>
       const params = new URLSearchParams(location.search);
-      const circleId = params.get('c') || '';
+      const circleId = params.get('c') || params.get('join') || '';
       const validId = /^[a-zA-Z0-9_-]{4,80}$/.test(circleId);
       const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
       const rawName = hashParams.get('n') || '';
       if (rawName) {
-        try {
-          const cleanName = decodeURIComponent(rawName).trim().slice(0, 48);
-          if (cleanName) {
-            document.querySelector('h1').textContent = 'Join ' + cleanName;
-          }
-        } catch {}
+        const cleanName = rawName.trim().slice(0, 48);
+        if (cleanName) {
+          document.querySelector('h1').textContent = 'Join ' + cleanName;
+        }
       }
       const openWeb = document.getElementById('openWeb');
       if (validId) {

@@ -48,9 +48,51 @@ export interface PerspectiveContext {
 }
 
 const OUTBOX_KEY = 'expend_circle_outbox_v1';
+const PENDING_INVITE_KEY = 'expend_pending_invite_v1';
 const INVITE_HOST = 'https://expend-ef2a8.web.app/j.html';
 const SAFE_CIRCLE_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
+const SAFE_SLOT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const RULE_UPI_RE = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
+
+export function savePendingInvite(invite: ParsedInviteLink | null): void {
+  try {
+    if (invite) window.localStorage.setItem(PENDING_INVITE_KEY, JSON.stringify(invite));
+    else window.localStorage.removeItem(PENDING_INVITE_KEY);
+  } catch {
+    // Ignore storage denial
+  }
+}
+
+export function loadPendingInvite(): ParsedInviteLink | null {
+  try {
+    const raw = window.localStorage.getItem(PENDING_INVITE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ParsedInviteLink>;
+    if (
+      !parsed ||
+      typeof parsed.circleId !== 'string' ||
+      !SAFE_CIRCLE_ID_RE.test(parsed.circleId) ||
+      typeof parsed.inviteCode !== 'string' ||
+      !/^[a-f0-9]{16,128}$/i.test(parsed.inviteCode)
+    ) {
+      window.localStorage.removeItem(PENDING_INVITE_KEY);
+      return null;
+    }
+    return {
+      circleId: parsed.circleId,
+      inviteCode: parsed.inviteCode.toLowerCase(),
+      groupName: typeof parsed.groupName === 'string' && parsed.groupName.trim() ? parsed.groupName.trim().slice(0, 48) : 'Shared Group',
+      slots: Array.isArray(parsed.slots)
+        ? parsed.slots
+            .filter((s) => s && typeof s.id === 'string' && typeof s.name === 'string' && SAFE_SLOT_ID_RE.test(s.id))
+            .slice(0, 12)
+            .map((s) => ({ id: s.id, name: s.name.trim().slice(0, 24) || 'Member' }))
+        : [],
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function sanitizeRuleUpi(upi?: string | null): string | undefined {
   if (!upi) return undefined;
@@ -744,22 +786,27 @@ export async function joinLiveCircleWithInvite(params: {
   displayName: string;
   colorToken?: string;
   slotId?: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; uid: string } | { ok: false; error: string; requiresAuth?: boolean }> {
   const auth = getCurrentIdToken();
-  if (!auth) return { ok: false, error: 'Sign in with Google first to join' };
+  if (!auth) {
+    return { ok: false, requiresAuth: true, error: 'Sign in with Google first to join this group.' };
+  }
   if (!SAFE_CIRCLE_ID_RE.test(params.circleId)) {
-    return { ok: false, error: 'Invalid invite link' };
+    return { ok: false, error: 'Invalid invite link.' };
   }
 
   const existingDoc = await fetchCircleDoc(params.circleId);
   if (existingDoc && existingDoc.memberUids.includes(auth.uid)) {
-    return { ok: true };
+    return { ok: true, uid: auth.uid };
   }
 
   const codeHash = await sha256Hex(params.inviteCode);
   const nowISO = new Date().toISOString();
-  const isClaimingExisting = Boolean(params.slotId && params.slotId !== 'me');
-  const slotKey = isClaimingExisting ? params.slotId! : auth.uid;
+  const requestedSlot = params.slotId?.trim();
+  const isClaimingExisting = Boolean(
+    requestedSlot && requestedSlot !== 'me' && requestedSlot !== 'new' && SAFE_SLOT_ID_RE.test(requestedSlot),
+  );
+  const slotKey = isClaimingExisting ? requestedSlot! : auth.uid;
   const displayName = params.displayName.trim().slice(0, 60) || 'Member';
   const proof = `${codeHash}:${auth.uid}`;
 
@@ -777,63 +824,94 @@ export async function joinLiveCircleWithInvite(params: {
     },
   };
 
-  const res = await fetchWithFreshAuth(`${getFirestoreBaseUrl()}:commit`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      writes: [
-        {
-          update: {
-            name: buildDocName(`circles/${params.circleId}`),
-            fields: toFirestoreFields(updateFields),
-          },
-          updateMask: {
-            fieldPaths: ['updatedAt', 'inviteJoinProof', 'inviteJoinSlot', `participantMap.${slotKey}`],
-          },
-          updateTransforms: [
-            {
-              fieldPath: 'memberUids',
-              appendMissingElements: { values: [{ stringValue: auth.uid }] },
+  let res: Response;
+  try {
+    res = await fetchWithFreshAuth(`${getFirestoreBaseUrl()}:commit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: buildDocName(`circles/${params.circleId}`),
+              fields: toFirestoreFields(updateFields),
             },
-          ],
-        },
-        {
-          update: {
-            name: buildDocName(`circles/${params.circleId}/members/${auth.uid}`),
-            fields: toFirestoreFields({
-              uid: auth.uid,
-              role: 'member',
-              slotId: slotKey,
-              displayName,
-              joinedAt: nowISO,
-            }),
+            updateMask: {
+              fieldPaths: ['updatedAt', 'inviteJoinProof', 'inviteJoinSlot', `participantMap.${slotKey}`],
+            },
+            updateTransforms: [
+              {
+                fieldPath: 'memberUids',
+                appendMissingElements: { values: [{ stringValue: auth.uid }] },
+              },
+            ],
           },
-        },
-        {
-          update: {
-            name: buildDocName(`circles/${params.circleId}/activity/act_join_${auth.uid.slice(0, 12)}`),
-            fields: toFirestoreFields({
-              id: `act_join_${auth.uid.slice(0, 12)}`,
-              at: nowISO,
-              actorUid: auth.uid,
-              actorName: displayName,
-              type: 'joined',
-              targetId: params.circleId,
-              summary: 'joined the live group',
-            }),
+          {
+            update: {
+              name: buildDocName(`circles/${params.circleId}/members/${auth.uid}`),
+              fields: toFirestoreFields({
+                uid: auth.uid,
+                role: 'member',
+                slotId: slotKey,
+                displayName,
+                joinedAt: nowISO,
+              }),
+            },
           },
-        },
-      ],
-    }),
-  });
+          {
+            update: {
+              name: buildDocName(`circles/${params.circleId}/activity/act_join_${auth.uid.slice(0, 12)}`),
+              fields: toFirestoreFields({
+                id: `act_join_${auth.uid.slice(0, 12)}`,
+                at: nowISO,
+                actorUid: auth.uid,
+                actorName: displayName,
+                type: 'joined',
+                targetId: params.circleId,
+                summary: 'joined the live group',
+              }),
+            },
+          },
+        ],
+      }),
+    });
+  } catch {
+    return { ok: false, error: 'Network error while joining. Check your connection and try again.' };
+  }
 
   if (!res.ok) {
+    let reason = '';
+    try {
+      const errText = await res.text();
+      if (/ALREADY_EXISTS/i.test(errText)) {
+        return { ok: true, uid: auth.uid };
+      }
+      const parsed = JSON.parse(errText) as { error?: { message?: string } };
+      if (parsed.error?.message) reason = parsed.error.message;
+    } catch {
+      // Ignore parse errors
+    }
+    if (res.status === 401) {
+      return {
+        ok: false,
+        requiresAuth: true,
+        error: 'Your sign-in expired. Please sign in with Google again to join.',
+      };
+    }
+    if (res.status === 403) {
+      return {
+        ok: false,
+        error: isClaimingExisting
+          ? 'Could not claim that spot — try "Someone new", or ask the owner for a fresh invite link.'
+          : 'Invite link expired, paused, or invalid. Ask the owner to tap New invite link.',
+      };
+    }
     return {
       ok: false,
-      error: res.status === 403 ? 'Invite link expired, already claimed, or invalid' : `Could not join (${res.status})`,
+      error: reason ? `Could not join: ${reason.slice(0, 120)}` : `Could not join (${res.status})`,
     };
   }
-  return { ok: true };
+  return { ok: true, uid: auth.uid };
 }
 
 /**

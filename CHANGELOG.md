@@ -2,6 +2,16 @@
 
 All notable releases for **expend** are documented here.
 
+## [v2.1.1] — 2026-12-26
+
+### Live Group Invite Join Fix & Sign-In Prompt
+- **Fixed Cold-Start Deep Links (`MainActivity.java`, `App.tsx`):** Buffered incoming `/j.html` invite links in `window.__expendPendingDeepLink` and added `consumePendingDeepLink()` on `ExpendNativeBridge` so cold-launching the Android APK from an invite link never drops the invite before React mounts.
+- **Persisted Pending Invites Across Sign-In (`circleSync.ts`, `App.tsx`):** Saved pending invites in `localStorage` (`expend_pending_invite_v1`) so Google Sign-In redirects on Web PWA or Android return straight back to the invite sheet ready to join.
+- **Clear Sign-In Required Prompt & Inline Errors (`InviteJoinSheet.tsx`, `circleSync.ts`):** Added a clear **Sign in required** card when signed out, showed the signed-in account pill once authenticated, surfaced actionable inline errors instead of silently closing on failed joins, handled `ALREADY_EXISTS` / `401` / `403` cleanly, and paused onboarding while an invite sheet is active.
+- **Fixed Group Not Appearing in People Tab (`App.tsx`, `PeopleView.tsx`):** Switched `PeopleView` directly to the **Groups** sub-tab after joining or creating a group, handled trashed/archived group rejoins without duplicates, flushed persistence immediately after join, and used the fresh UID returned by `joinLiveCircleWithInvite`.
+- **Hardened `hosting/j.html`:** Removed double `decodeURIComponent` on group names containing `%`, accepted both `?c=` and `?join=`, and added Google Sign-In guidance.
+- Bumped release version to `v2.1.1` (`versionCode = 13`).
+
 ## [v2.0.0] — 2026-12-26
 
 ### Premium UX Overhaul, UPI 1-Tap Pay, Multi-Payer, 5 Split Modes, Groups, FX & Free Live Sync

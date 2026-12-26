@@ -8,11 +8,14 @@ import {
   fromCanonicalSettlementDoc,
   fromFirestoreFields,
   getPendingOutboxCount,
+  joinLiveCircleWithInvite,
+  loadPendingInvite,
   parseCircleInviteUrl,
   promoteGroupToLiveCircle,
   readCircleOutbox,
   resolvePerspectiveContext,
   sanitizeRuleUpi,
+  savePendingInvite,
   toCanonicalExpenseArrays,
   toCanonicalSettlementActors,
 } from '../src/engine/circleSync';
@@ -428,5 +431,65 @@ describe('Expend v2.0 Security, Canonical Multiplayer Perspective & Offline Outb
     expect(Object.keys(rev.diff ?? {})).toEqual(
       expect.arrayContaining(['paidByFriendId', 'payers', 'notes', 'originalCurrency', 'splitMode']),
     );
+  });
+
+  it('persists pending invites across sign-in redirects and handles join auth/error states cleanly', async () => {
+    const invite = parseCircleInviteUrl(
+      buildCircleInviteUrl('cir_join99', 'b'.repeat(32), {
+        groupName: 'Manali 100%',
+        slots: [{ id: 'fr_1', name: 'Aarav' }],
+      }),
+    )!;
+    savePendingInvite(invite);
+    expect(loadPendingInvite()).toEqual(invite);
+    savePendingInvite(null);
+    expect(loadPendingInvite()).toBeNull();
+
+    // Signed out -> requiresAuth: true
+    const unauth = await joinLiveCircleWithInvite({
+      circleId: invite.circleId,
+      inviteCode: invite.inviteCode,
+      displayName: 'Aarav',
+      slotId: 'fr_1',
+    });
+    expect(unauth.ok).toBe(false);
+    if (!unauth.ok) expect(unauth.requiresAuth).toBe(true);
+
+    // Signed in -> 200 commit returns { ok: true, uid }
+    g.window!.localStorage.setItem(
+      'expend_firebase_google_session_v1',
+      JSON.stringify({
+        account: { firebaseUid: 'uid_aarav', email: 'aarav@example.com', displayName: 'Aarav' },
+        firebaseIdToken: 'tok_aarav',
+        googleTokenExpiresAtMs: Date.now() + 60_000,
+      }),
+    );
+    let callIdx = 0;
+    g.fetch = vi.fn().mockImplementation(async () => {
+      callIdx += 1;
+      // First call is fetchCircleDoc (403 for non-member before join), second is :commit (200)
+      if (callIdx === 1) return new Response('{}', { status: 403 });
+      return new Response('{}', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const okRes = await joinLiveCircleWithInvite({
+      circleId: invite.circleId,
+      inviteCode: invite.inviteCode,
+      displayName: 'Aarav',
+      slotId: 'fr_1',
+    });
+    expect(okRes).toEqual({ ok: true, uid: 'uid_aarav' });
+
+    // Expired/rejected commit -> actionable error (not silent success)
+    callIdx = 0;
+    g.fetch = vi.fn().mockImplementation(async () => new Response('{"error":{"message":"PERMISSION_DENIED"}}', { status: 403 })) as unknown as typeof fetch;
+    const denied = await joinLiveCircleWithInvite({
+      circleId: invite.circleId,
+      inviteCode: invite.inviteCode,
+      displayName: 'Aarav',
+      slotId: 'fr_1',
+    });
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) expect(denied.error).toContain('Someone new');
   });
 });

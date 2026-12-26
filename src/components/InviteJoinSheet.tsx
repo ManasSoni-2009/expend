@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Users, X } from 'lucide-react';
+import { AlertCircle, LogIn, ShieldCheck, Users, X } from 'lucide-react';
 import type { ParsedInviteLink } from '../engine/circleSync';
 import { getFriendAvatarStyle } from '../design/tokens';
 import { SPRING_SNAPPY } from '../design/motion';
@@ -12,9 +12,15 @@ interface InviteJoinSheetProps {
   invite: ParsedInviteLink | null;
   mode: ThemeMode;
   signedIn: boolean;
+  signingIn?: boolean;
+  accountLabel?: string;
   defaultDisplayName?: string;
   onSignIn: () => void;
-  onJoin: (params: { invite: ParsedInviteLink; displayName: string; slotId?: string }) => Promise<void>;
+  onJoin: (params: {
+    invite: ParsedInviteLink;
+    displayName: string;
+    slotId?: string;
+  }) => Promise<{ ok: boolean; error?: string; requiresAuth?: boolean }>;
   onClose: () => void;
 }
 
@@ -22,6 +28,8 @@ export const InviteJoinSheet: React.FC<InviteJoinSheetProps> = memo(({
   invite,
   mode,
   signedIn,
+  signingIn = false,
+  accountLabel,
   defaultDisplayName,
   onSignIn,
   onJoin,
@@ -30,29 +38,49 @@ export const InviteJoinSheet: React.FC<InviteJoinSheetProps> = memo(({
   const [selectedSlot, setSelectedSlot] = useState<string>('new');
   const [displayName, setDisplayName] = useState(defaultDisplayName ?? '');
   const [joining, setJoining] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [authRequiredOverride, setAuthRequiredOverride] = useState(false);
 
   useEffect(() => {
     setSelectedSlot(invite?.slots?.[0]?.id ?? 'new');
     setDisplayName(defaultDisplayName ?? '');
     setJoining(false);
+    setErrorMsg(null);
+    setAuthRequiredOverride(false);
   }, [invite?.circleId, defaultDisplayName]);
+
+  useEffect(() => {
+    if (signedIn) setAuthRequiredOverride(false);
+  }, [signedIn]);
+
+  const needsSignIn = !signedIn || authRequiredOverride;
 
   const handleConfirm = async () => {
     if (!invite || joining) return;
-    if (!signedIn) {
+    if (needsSignIn) {
+      setErrorMsg(null);
+      triggerHaptic('tick');
       onSignIn();
       return;
     }
     const chosen = invite.slots.find((s) => s.id === selectedSlot);
     const finalName = chosen ? chosen.name : displayName.trim() || 'Member';
     setJoining(true);
+    setErrorMsg(null);
     try {
-      await onJoin({
+      const result = await onJoin({
         invite,
         displayName: finalName,
         slotId: chosen?.id,
       });
-      onClose();
+      if (result.ok) {
+        onClose();
+      } else {
+        if (result.requiresAuth) setAuthRequiredOverride(true);
+        setErrorMsg(result.error || 'Could not join this group. Please try again.');
+      }
+    } catch {
+      setErrorMsg('Something went wrong while joining. Please try again.');
     } finally {
       setJoining(false);
     }
@@ -61,7 +89,7 @@ export const InviteJoinSheet: React.FC<InviteJoinSheetProps> = memo(({
   return (
     <AnimatePresence>
       {invite && (
-        <MotionSheet onClose={onClose} ariaLabelledBy="invite-join-title" maxHeightClass="max-h-[82dvh]">
+        <MotionSheet onClose={onClose} ariaLabelledBy="invite-join-title" maxHeightClass="max-h-[86dvh]">
           {(dragControls) => (
             <>
               <div
@@ -113,6 +141,23 @@ export const InviteJoinSheet: React.FC<InviteJoinSheetProps> = memo(({
                   </p>
                 </div>
 
+                {needsSignIn ? (
+                  <div className="matte-well rounded-[18px] p-3.5 flex items-start gap-2.5 text-left">
+                    <LogIn className="w-4 h-4 shrink-0 mt-0.5 text-[var(--md-primary)]" />
+                    <div className="text-xs leading-relaxed text-[var(--md-on-surface-variant)]">
+                      <span className="font-semibold text-[var(--md-on-surface)]">Sign in required.</span>{' '}
+                      Sign in with Google to join this live group and sync with your friends. You’ll return right here to finish joining.
+                    </div>
+                  </div>
+                ) : accountLabel ? (
+                  <div className="matte-well rounded-[16px] px-3.5 py-2.5 flex items-center gap-2 text-xs text-[var(--md-on-surface-variant)]">
+                    <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: 'var(--md-collect-fg)' }} />
+                    <span className="truncate">
+                      Signed in as <strong className="text-[var(--md-on-surface)]">{accountLabel}</strong>
+                    </span>
+                  </div>
+                ) : null}
+
                 {invite.slots.length > 0 && (
                   <div className="space-y-2">
                     <div className="text-[12.5px] font-medium text-[var(--md-on-surface-variant)] px-0.5">
@@ -128,6 +173,7 @@ export const InviteJoinSheet: React.FC<InviteJoinSheetProps> = memo(({
                             onClick={() => {
                               triggerHaptic('tick');
                               setSelectedSlot(slot.id);
+                              setErrorMsg(null);
                             }}
                             className="min-h-[38px] px-3.5 rounded-full text-xs font-semibold cursor-pointer"
                             style={{
@@ -144,6 +190,7 @@ export const InviteJoinSheet: React.FC<InviteJoinSheetProps> = memo(({
                         onClick={() => {
                           triggerHaptic('tick');
                           setSelectedSlot('new');
+                          setErrorMsg(null);
                         }}
                         className="min-h-[38px] px-3.5 rounded-full text-xs font-semibold cursor-pointer"
                         style={{
@@ -170,16 +217,29 @@ export const InviteJoinSheet: React.FC<InviteJoinSheetProps> = memo(({
                   </div>
                 )}
 
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="rounded-[16px] p-3 flex items-start gap-2 text-xs leading-relaxed"
+                    style={{ backgroundColor: 'var(--md-owe-bg)', color: 'var(--md-owe-fg)' }}
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.96 }}
                   transition={SPRING_SNAPPY}
-                  disabled={joining}
+                  disabled={joining || signingIn}
                   onClick={() => void handleConfirm()}
                   className="primary-solid-btn w-full h-[52px] rounded-full font-display font-bold text-[15px] cursor-pointer disabled:opacity-55"
                 >
-                  {!signedIn
-                    ? 'Sign in with Google to join'
+                  {needsSignIn
+                    ? signingIn
+                      ? 'Opening Google Sign-In…'
+                      : 'Sign in with Google to join'
                     : joining
                       ? 'Joining…'
                       : `Join ${invite.groupName || 'group'}`}
