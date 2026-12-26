@@ -1,0 +1,1167 @@
+rules_version = '2';
+
+// ===============================================================
+// Expend v2.0.0 — Live Shared Circles (Spark Free Tier)
+// Firebase Project: expend-ef2a8
+// Zero Cloud Functions | Zero Cloud Storage
+// ===============================================================
+//
+// PROTOTYPE NOTICE:
+// These prototype rules should be reviewed, tested against the
+// Firebase Local Emulator Suite (positive & negative unit tests),
+// and verified before broad production deployment.
+//
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: /circles/{circleId}
+// Document ID: client-generated ID (e.g., cir_<ts>_<rand>)
+// Access: read by current members only (query must include
+//         where('memberUids', 'array-contains', request.auth.uid));
+//         create by authenticated owner (sole initial member);
+//         update by owner, constrained existing member (or self-leave),
+//         or non-member with verified inviteJoinProof + atomic member
+//         lock doc; delete by owner only.
+// Fields:
+//   - name: string (required, 1..60 chars)
+//   - kind: string (required, enum: 'trip'|'home'|'couple'|'event'|'other')
+//   - colorToken: string (required, 1..40 chars)
+//   - simplifyDebts: bool (required)
+//   - defaultCurrency: string|null (optional, ISO-4217 uppercase 3 chars)
+//   - ownerUid: string (required, immutable, 1..128 chars, == auth.uid on create)
+//   - memberUids: list<string> (required, 1..50 unique UIDs, contains ownerUid;
+//                               indices 0..2 checked; size == 1 on create;
+//                               +1 self on invite join; -1 self or unchanged
+//                               for non-owner member)
+//   - participantMap: map (required, 1..50 entries; slotId ->
+//                     { name (1..60), colorToken (1..40),
+//                       upiId? (null | '' | valid UPI regex, 5..100),
+//                       claimedByUid? (string 1..128 | null),
+//                       role: 'owner'|'member' })
+//                     Note: upiId is user-entered & member-only (never public).
+//   - summary: map (required:
+//                totalGroupSpendBase: number >= 0 <= 1e11,
+//                baseCurrencyCode: string ISO-4217 3 chars,
+//                activeExpenseCount: int 0..100000,
+//                netByParticipant: map size <= 50,
+//                lastActivityAt: ISO-8601 string,
+//                lastActivityText: string 0..200)
+//   - invite: map (required, owner-only mutable, NON-SECRET ONLY:
+//               enabled: bool,
+//               rotatedAt: ISO-8601 string)
+//             NOTE: codeHash is strictly forbidden here; it lives in
+//             owner-only /circles/{circleId}/private/invite.
+//   - inviteJoinProof: string|null (optional, forbidden on create; on join
+//                      MUST equal private/invite.codeHash + ':' + auth.uid;
+//                      owner may scrub to null after join waves)
+//   - inviteJoinSlot: string|null (optional, forbidden on create, 1..128 chars;
+//                     explicitly identifies the participantMap slot being
+//                     claimed on invite join so CEL inspects it directly)
+//   - archivedAt: ISO-8601 string|null (required)
+//   - createdAt: ISO-8601 string (required, immutable)
+//   - updatedAt: ISO-8601 string (required)
+//   - schemaVersion: int (required, immutable, == 2)
+//
+// Collection: /circles/{circleId}/private/{docId}
+// Document ID: strictly 'invite'
+// Access: read/update/delete by circle owner ONLY; create by circle owner
+//         (supports atomic promoteGroupToLiveCircle batch via getAfter).
+// Fields (docId == 'invite'):
+//   - codeHash: string (required, lowercase SHA-256 hex, 64 chars)
+//   - rotatedAt: ISO-8601 string (required)
+//
+// Collection: /circles/{circleId}/members/{memberUid}
+// Document ID: member's Firebase Auth UID (matches data.uid)
+// Access: read by current circle members; create by self (owner during circle
+//         create batch OR joining member with verified private/invite proof
+//         and matching claimed participantMap slot); update by self for
+//         displayName & upiId ONLY; delete by owner (non-owner target) or
+//         self (non-owner leaving circle).
+// Fields:
+//   - uid: string (required, immutable, == memberUid)
+//   - role: string (required, immutable, enum: 'owner'|'member')
+//   - slotId: string (required, immutable, 1..128 chars)
+//   - displayName: string (required, 1..60 chars)
+//   - joinedAt: ISO-8601 string (required, immutable)
+//   - upiId: string|null (optional, '' | valid UPI regex, 5..100 chars)
+//
+// Collection: /circles/{circleId}/expenses/{expenseId}
+// Document ID: matches data.id
+// Access: read/update by existing members; create by member (or creator in
+//         same atomic batch via getAfter; revision == 1 for non-owners,
+//         1..1000000 for owner promoting local expenses); delete denied
+//         (soft-delete via deletedAt preserves immutable history).
+// Fields:
+//   - id: string (required, immutable, == expenseId, 1..120)
+//   - type: string (required, enum: 'solo'|'i_paid'|'friend_paid')
+//   - title: string (required, 1..120)
+//   - category: string (required, enum: 'food'|'snacks'|'outing'|'travel'|
+//                                       'shopping'|'entertainment'|'bills'|'other')
+//   - dateISO: string (required, YYYY-MM-DD)
+//   - totalAmount: number (required, 0..1e11)
+//   - myShare: number (required, 0..totalAmount + 0.01)
+//   - paidByFriendId: string|null (optional, 1..120)
+//   - splits: list<map> (required, size <= 50; indices 0..2 checked: { friendId, amount })
+//   - payers: list<map>|null (optional, size <= 50; indices 0..2 checked: { participantId, amount })
+//   - canonicalPayers: list<map>|null (optional, size <= 50; indices 0..2 checked: { actorId, amount })
+//   - canonicalShares: list<map>|null (optional, size <= 50; indices 0..2 checked: { actorId, amount })
+//   - splitSpec: map|null (optional: { mode, inputs (list <= 50, indices 0..2 checked), excludeMe? })
+//   - originalCurrency: string|null (optional, ISO-4217 3 chars)
+//   - originalTotalAmount: number|null (optional, 0..1e11)
+//   - fxRate: map|null (optional: { fromCurrency, toCurrency, rateMicro, capturedAt, source })
+//   - notes: string|null (optional, 0..500)
+//   - groupId: string (required, immutable, 1..120)
+//   - revision: int (required, 1..1000000; == 1 on non-owner create; +0 or +1 on update)
+//   - commentCount: int (required, 0..100000)
+//   - hasOpenDispute: bool (required)
+//   - createdAt: ISO-8601 string (required, immutable)
+//   - createdByUid: string (optional, 1..128, == auth.uid on create if set, immutable once set)
+//   - updatedAt: ISO-8601 string (required)
+//   - updatedByUid: string (required, == request.auth.uid)
+//   - deletedAt: ISO-8601 string|null (required)
+//
+// Collection: /circles/{circleId}/expenses/{expenseId}/history/{revId}
+// Document ID: matches data.id
+// Access: read by members; create-only (write-once audit log, requires
+//         parent expense existsAfter); update & delete strictly denied.
+// Fields:
+//   - id: string (required, == revId, 1..120)
+//   - at: ISO-8601 string (required)
+//   - actorId: string (required, == request.auth.uid)
+//   - actorName: string (required, 1..60)
+//   - action: string (required, enum: 'created'|'edited'|'deleted'|
+//                                     'restored'|'commented'|'settled')
+//   - summary: string (required, 1..300)
+//   - diff: map|null (optional, size <= 20)
+//
+// Collection: /circles/{circleId}/expenses/{expenseId}/comments/{commentId}
+// Document ID: matches data.id
+// Access: read by members; create by member (requires parent expense
+//         existsAfter, authorUid == auth.uid, resolvedAt == null);
+//         update by author OR any member strictly setting resolvedAt to
+//         resolve an open dispute; delete by author only.
+// Fields:
+//   - id: string (required, immutable, == commentId, 1..120)
+//   - authorUid: string (required, immutable, == auth.uid on create)
+//   - authorName: string (required, 1..60)
+//   - body: string (required, 1..500)
+//   - disputeFlag: bool (required)
+//   - resolvedAt: ISO-8601 string|null (required; null on create)
+//   - createdAt: ISO-8601 string (required, immutable)
+//
+// Collection: /circles/{circleId}/settlements/{settlementId}
+// Document ID: matches data.id
+// Access: read/update by existing members; create by member (or creator
+//         in same atomic batch via getAfter); delete denied (soft-delete).
+// Fields:
+//   - id: string (required, immutable, == settlementId, 1..120)
+//   - friendId: string (required, 1..120)
+//   - toFriendId: string|null (optional, 1..120; required & != friendId when peer_to_peer)
+//   - fromActorId: string|null (optional, 1..128)
+//   - toActorId: string|null (optional, 1..128; != fromActorId when both non-null)
+//   - direction: string (required, enum: 'i_paid_friend'|'friend_paid_me'|'peer_to_peer')
+//   - amount: number (required, > 0 and <= 1e11)
+//   - dateISO: string (required, YYYY-MM-DD)
+//   - note: string|null (optional, 0..200)
+//   - offsetGroupId: string|null (optional, 1..120)
+//   - paymentMethod: string|null (optional, enum: 'cash'|'upi'|'bank'|'offset'|'other')
+//   - groupId: string (required, immutable, 1..120)
+//   - createdAt: ISO-8601 string (required, immutable)
+//   - createdByUid: string (optional, 1..128, == auth.uid on create if set, immutable once set)
+//   - updatedAt: ISO-8601 string (required)
+//   - deletedAt: ISO-8601 string|null (required)
+//
+// Collection: /circles/{circleId}/activity/{eventId}
+// Document ID: matches data.id (type == 'joined' MUST match ^act_join_.+)
+// Access: read by members; create-only append-only feed (actorUid == auth.uid);
+//         update & delete strictly denied.
+// Fields:
+//   - id: string (required, == eventId, 1..120)
+//   - at: ISO-8601 string (required)
+//   - actorUid: string (required, == request.auth.uid)
+//   - actorName: string (required, 1..60)
+//   - type: string (required, enum: 'created'|'edited'|'commented'|
+//                                   'settled'|'disputed'|'joined')
+//   - targetId: string (required, 1..120)
+//   - summary: string (required, 1..200)
+//
+// ===============================================================
+// Security Notes & Spark-Tier Limitations
+// ===============================================================
+// 1. Secret isolation & rotation: invite.codeHash lives strictly inside
+//    owner-only /circles/{circleId}/private/invite (never readable by
+//    non-owner or removed members). However, inviteJoinProof written during
+//    a join embeds "<codeHash>:<auth.uid>" on /circles/{circleId}, which is
+//    visible to current circle members until scrubbed (set to null) by the
+//    owner. Owners MUST rotate private/invite.codeHash (or set
+//    invite.enabled = false), remove the member from memberUids, delete
+//    /members/{removedUid}, and scrub inviteJoinProof/inviteJoinSlot to null
+//    whenever removing a member.
+// 2. Atomic per-slot claim locking: Joining users MUST create
+//    /circles/{circleId}/members/{auth.uid} atomically with the circle
+//    update and pass inviteJoinSlot when claiming an existing unclaimed
+//    participantMap slot so CEL validates unclaimed -> claimed state
+//    transitions directly.
+// 3. String timestamps: ISO-8601 regex checks format only (cannot reject
+//    logical dates like Feb 31 or assert request.time freshness). Offline
+//    outbox sync intentionally allows historical createdAt/at values;
+//    consider Firestore native `timestamp` fields in schemaVersion 3.
+// 4. CEL iteration limits: Firestore Rules cannot loop over dynamic arrays
+//    or maps (splits, payers, canonicalPayers, canonicalShares,
+//    splitSpec.inputs, memberUids, diff, netByParticipant, participantMap).
+//    List and map sizes are strictly capped and indices 0..2 are checked.
+// 5. Comment counter: commentCount is maintained client-side and bounded
+//    (0..100000) rather than coupled via getAfter() to avoid breaking
+//    offline outbox comment commits.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Membership Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isCircleDocMember() {
+      return isAuthenticated() &&
+        resource.data.memberUids is list &&
+        request.auth.uid in resource.data.memberUids;
+    }
+
+    function isCircleDocOwner() {
+      return isAuthenticated() &&
+        resource.data.ownerUid is string &&
+        request.auth.uid == resource.data.ownerUid;
+    }
+
+    function isCircleOwner(circleId) {
+      let circlePath = /databases/$(database)/documents/circles/$(circleId);
+      return isAuthenticated() &&
+        exists(circlePath) &&
+        get(circlePath).data.ownerUid is string &&
+        request.auth.uid == get(circlePath).data.ownerUid;
+    }
+
+    function isMember(circleId) {
+      let circlePath = /databases/$(database)/documents/circles/$(circleId);
+      return isAuthenticated() &&
+        exists(circlePath) &&
+        get(circlePath).data.memberUids is list &&
+        request.auth.uid in get(circlePath).data.memberUids;
+    }
+
+    // Used strictly on `create` so atomic batches (promoteGroupToLiveCircle,
+    // invite join + member lock doc + 'joined' activity event) commit together.
+    // Always guarded by /circles/{circleId} create/update rules.
+    function isMemberAfter(circleId) {
+      let circlePath = /databases/$(database)/documents/circles/$(circleId);
+      return isAuthenticated() &&
+        existsAfter(circlePath) &&
+        getAfter(circlePath).data.memberUids is list &&
+        request.auth.uid in getAfter(circlePath).data.memberUids;
+    }
+
+    function expenseExistsAfter(circleId, expenseId) {
+      return existsAfter(/databases/$(database)/documents/circles/$(circleId)/expenses/$(expenseId));
+    }
+
+    // ===============================================================
+    // Schema & Primitive Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Protects optional createdByUid: immutable once set; if absent on a legacy
+    // record and being added during an update, it must equal request.auth.uid.
+    function isCreatedByUidImmutable() {
+      return (
+        ('createdByUid' in resource.data &&
+          'createdByUid' in request.resource.data &&
+          request.resource.data.createdByUid == resource.data.createdByUid) ||
+        (!('createdByUid' in resource.data) &&
+          (!('createdByUid' in request.resource.data) ||
+            request.resource.data.createdByUid == request.auth.uid))
+      );
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        isBoundedString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalUpiId(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] == '' ||
+        (isBoundedString(data[field], 5, 100) &&
+          data[field].matches("^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$"));
+    }
+
+    // Validates YYYY-MM-DD format (format only; see Security Notes).
+    function isValidDateOnly(dateStr) {
+      return dateStr is string &&
+        dateStr.size() == 10 &&
+        dateStr.matches("^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$");
+    }
+
+    // Validates ISO-8601 timestamp format (format only; see Security Notes).
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 19 &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    function isValidCurrencyCode(code) {
+      return code is string &&
+        code.size() == 3 &&
+        code.matches("^[A-Z]{3}$");
+    }
+
+    function isValidSha256Hex(digest) {
+      return digest is string &&
+        digest.size() == 64 &&
+        digest.matches("^[a-f0-9]{64}$");
+    }
+
+    function isValidJoinProofFormat(proof) {
+      return proof is string &&
+        proof.size() >= 66 &&
+        proof.size() <= 193 &&
+        proof.matches("^[a-f0-9]{64}:.+$");
+    }
+
+    function isNonNegAmount(val) {
+      return val is number && val >= 0 && val <= 100000000000;
+    }
+
+    function isPosAmount(val) {
+      return val is number && val > 0 && val <= 100000000000;
+    }
+
+    // ===============================================================
+    // Nested Object & Bounded List Validators
+    // ===============================================================
+
+    function isValidParticipantEntry(entry) {
+      return entry is map &&
+        entry.keys().hasAll(['name', 'colorToken', 'role']) &&
+        entry.keys().hasOnly(['name', 'colorToken', 'upiId', 'claimedByUid', 'role']) &&
+        isBoundedString(entry.name, 1, 60) &&
+        isBoundedString(entry.colorToken, 1, 40) &&
+        isValidOptionalUpiId(entry, 'upiId') &&
+        isOptionalNullableString(entry, 'claimedByUid', 1, 128) &&
+        entry.role in ['owner', 'member'];
+    }
+
+    function isValidCircleSummary(summary) {
+      return summary is map &&
+        summary.keys().hasAll([
+          'totalGroupSpendBase',
+          'baseCurrencyCode',
+          'activeExpenseCount',
+          'netByParticipant',
+          'lastActivityAt',
+          'lastActivityText'
+        ]) &&
+        summary.keys().hasOnly([
+          'totalGroupSpendBase',
+          'baseCurrencyCode',
+          'activeExpenseCount',
+          'netByParticipant',
+          'lastActivityAt',
+          'lastActivityText'
+        ]) &&
+        isNonNegAmount(summary.totalGroupSpendBase) &&
+        isValidCurrencyCode(summary.baseCurrencyCode) &&
+        summary.activeExpenseCount is int &&
+        summary.activeExpenseCount >= 0 &&
+        summary.activeExpenseCount <= 100000 &&
+        summary.netByParticipant is map &&
+        summary.netByParticipant.size() <= 50 &&
+        (!('me' in summary.netByParticipant) || (
+          summary.netByParticipant['me'] is number &&
+          summary.netByParticipant['me'] >= -100000000000 &&
+          summary.netByParticipant['me'] <= 100000000000
+        )) &&
+        isValidDateString(summary.lastActivityAt) &&
+        isBoundedString(summary.lastActivityText, 0, 200);
+    }
+
+    // Non-secret invite metadata stored on /circles/{circleId} (NO codeHash!).
+    function isValidInvite(invite) {
+      return invite is map &&
+        invite.keys().hasAll(['enabled', 'rotatedAt']) &&
+        invite.keys().hasOnly(['enabled', 'rotatedAt']) &&
+        invite.enabled is bool &&
+        isValidDateString(invite.rotatedAt);
+    }
+
+    // Secret invite hash stored strictly in /circles/{circleId}/private/invite.
+    function isValidPrivateInvite(data) {
+      return hasRequiredFields(data, ['codeHash', 'rotatedAt']) &&
+        hasOnlyAllowedFields(data, ['codeHash', 'rotatedAt']) &&
+        isValidSha256Hex(data.codeHash) &&
+        isValidDateString(data.rotatedAt);
+    }
+
+    function isValidMemberUids(uids, ownerUid) {
+      return uids is list &&
+        uids.size() >= 1 &&
+        uids.size() <= 50 &&
+        uids.toSet().size() == uids.size() &&
+        ownerUid in uids &&
+        isBoundedString(uids[0], 1, 128) &&
+        (uids.size() < 2 || isBoundedString(uids[1], 1, 128)) &&
+        (uids.size() < 3 || isBoundedString(uids[2], 1, 128));
+    }
+
+    function isValidSplitEntry(entry) {
+      return entry is map &&
+        entry.keys().hasAll(['friendId', 'amount']) &&
+        entry.keys().hasOnly(['friendId', 'amount']) &&
+        isBoundedString(entry.friendId, 1, 120) &&
+        isNonNegAmount(entry.amount);
+    }
+
+    function isValidSplitList(splits) {
+      return splits is list &&
+        splits.size() <= 50 &&
+        (splits.size() < 1 || isValidSplitEntry(splits[0])) &&
+        (splits.size() < 2 || isValidSplitEntry(splits[1])) &&
+        (splits.size() < 3 || isValidSplitEntry(splits[2]));
+    }
+
+    function isValidPayerEntry(entry) {
+      return entry is map &&
+        entry.keys().hasAll(['participantId', 'amount']) &&
+        entry.keys().hasOnly(['participantId', 'amount']) &&
+        isBoundedString(entry.participantId, 1, 120) &&
+        isNonNegAmount(entry.amount);
+    }
+
+    function isValidPayerList(payers) {
+      return payers is list &&
+        payers.size() <= 50 &&
+        (payers.size() < 1 || isValidPayerEntry(payers[0])) &&
+        (payers.size() < 2 || isValidPayerEntry(payers[1])) &&
+        (payers.size() < 3 || isValidPayerEntry(payers[2]));
+    }
+
+    function isValidCanonicalEntry(entry) {
+      return entry is map &&
+        entry.keys().hasAll(['actorId', 'amount']) &&
+        entry.keys().hasOnly(['actorId', 'amount']) &&
+        isBoundedString(entry.actorId, 1, 128) &&
+        isNonNegAmount(entry.amount);
+    }
+
+    function isValidCanonicalList(entries) {
+      return entries is list &&
+        entries.size() <= 50 &&
+        (entries.size() < 1 || isValidCanonicalEntry(entries[0])) &&
+        (entries.size() < 2 || isValidCanonicalEntry(entries[1])) &&
+        (entries.size() < 3 || isValidCanonicalEntry(entries[2]));
+    }
+
+    function isValidSplitInput(entry, mode) {
+      return entry is map &&
+        entry.keys().hasAll(['participantId', 'value']) &&
+        entry.keys().hasOnly(['participantId', 'value']) &&
+        isBoundedString(entry.participantId, 1, 120) &&
+        entry.value is number &&
+        entry.value <= 100000000000 &&
+        ((mode == 'adjustment' && entry.value >= -100000000000) ||
+          (mode != 'adjustment' && entry.value >= 0));
+    }
+
+    function isValidSplitSpec(spec) {
+      return spec is map &&
+        spec.keys().hasAll(['mode', 'inputs']) &&
+        spec.keys().hasOnly(['mode', 'inputs', 'excludeMe']) &&
+        spec.mode in ['equal', 'exact', 'percent', 'shares', 'adjustment'] &&
+        spec.inputs is list &&
+        spec.inputs.size() <= 50 &&
+        (spec.inputs.size() < 1 || isValidSplitInput(spec.inputs[0], spec.mode)) &&
+        (spec.inputs.size() < 2 || isValidSplitInput(spec.inputs[1], spec.mode)) &&
+        (spec.inputs.size() < 3 || isValidSplitInput(spec.inputs[2], spec.mode)) &&
+        (!('excludeMe' in spec) || spec.excludeMe is bool);
+    }
+
+    function isValidFxRate(fx) {
+      return fx is map &&
+        fx.keys().hasAll(['fromCurrency', 'toCurrency', 'rateMicro', 'capturedAt', 'source']) &&
+        fx.keys().hasOnly(['fromCurrency', 'toCurrency', 'rateMicro', 'capturedAt', 'source']) &&
+        isValidCurrencyCode(fx.fromCurrency) &&
+        isValidCurrencyCode(fx.toCurrency) &&
+        fx.rateMicro is number &&
+        fx.rateMicro > 0 &&
+        fx.rateMicro <= 1000000000000 &&
+        isValidDateString(fx.capturedAt) &&
+        fx.source in ['live', 'manual', 'identity'];
+    }
+
+    // ===============================================================
+    // Domain Validators (MUST be called on both create AND update)
+    // ===============================================================
+
+    function isValidCircle(data) {
+      return hasRequiredFields(data, [
+          'name',
+          'kind',
+          'colorToken',
+          'simplifyDebts',
+          'ownerUid',
+          'memberUids',
+          'participantMap',
+          'summary',
+          'invite',
+          'archivedAt',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'name',
+          'kind',
+          'colorToken',
+          'simplifyDebts',
+          'defaultCurrency',
+          'ownerUid',
+          'memberUids',
+          'participantMap',
+          'summary',
+          'invite',
+          'inviteJoinProof',
+          'inviteJoinSlot',
+          'archivedAt',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion'
+        ]) &&
+        isBoundedString(data.name, 1, 60) &&
+        data.kind in ['trip', 'home', 'couple', 'event', 'other'] &&
+        isBoundedString(data.colorToken, 1, 40) &&
+        data.simplifyDebts is bool &&
+        (!('defaultCurrency' in data) || data.defaultCurrency == null || isValidCurrencyCode(data.defaultCurrency)) &&
+        isBoundedString(data.ownerUid, 1, 128) &&
+        isValidMemberUids(data.memberUids, data.ownerUid) &&
+        data.participantMap is map &&
+        data.participantMap.size() >= 1 &&
+        data.participantMap.size() <= 50 &&
+        (!('me' in data.participantMap) || isValidParticipantEntry(data.participantMap['me'])) &&
+        isValidCircleSummary(data.summary) &&
+        isValidInvite(data.invite) &&
+        (!('inviteJoinProof' in data) || data.inviteJoinProof == null || isValidJoinProofFormat(data.inviteJoinProof)) &&
+        isOptionalNullableString(data, 'inviteJoinSlot', 1, 128) &&
+        (data.archivedAt == null || isValidDateString(data.archivedAt)) &&
+        isValidDateString(data.createdAt) &&
+        isValidDateString(data.updatedAt) &&
+        data.schemaVersion is int &&
+        data.schemaVersion == 2;
+    }
+
+    function isValidMemberDoc(memberUid, data) {
+      return hasRequiredFields(data, [
+          'uid',
+          'role',
+          'slotId',
+          'displayName',
+          'joinedAt'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'uid',
+          'role',
+          'slotId',
+          'displayName',
+          'joinedAt',
+          'upiId'
+        ]) &&
+        data.uid is string &&
+        data.uid == memberUid &&
+        data.role in ['owner', 'member'] &&
+        isBoundedString(data.slotId, 1, 128) &&
+        isBoundedString(data.displayName, 1, 60) &&
+        isValidDateString(data.joinedAt) &&
+        isValidOptionalUpiId(data, 'upiId');
+    }
+
+    // Existing non-owner members may only edit their own claimed slot (looked
+    // up from immutable /members/{uid}.slotId) or add their own UID slot when
+    // no member lock doc exists yet. They can NEVER touch 'me' or promote role.
+    function isValidMemberParticipantChange(circleId) {
+      let memberPath = /databases/$(database)/documents/circles/$(circleId)/members/$(request.auth.uid);
+      let pDiff = request.resource.data.participantMap.diff(resource.data.participantMap);
+      return pDiff.affectedKeys().size() == 0 || (
+        pDiff.removedKeys().size() == 0 &&
+        pDiff.affectedKeys().size() == 1 &&
+        (!('me' in resource.data.participantMap) ||
+          request.resource.data.participantMap['me'] == resource.data.participantMap['me']) &&
+        (
+          (
+            pDiff.changedKeys().size() == 0 &&
+            pDiff.addedKeys().hasOnly([request.auth.uid]) &&
+            isValidParticipantEntry(request.resource.data.participantMap[request.auth.uid]) &&
+            request.resource.data.participantMap[request.auth.uid].role == 'member' &&
+            request.resource.data.participantMap[request.auth.uid].claimedByUid == request.auth.uid
+          ) || (
+            exists(memberPath) &&
+            get(memberPath).data.slotId is string &&
+            get(memberPath).data.slotId != 'me' &&
+            pDiff.affectedKeys().hasOnly([get(memberPath).data.slotId]) &&
+            get(memberPath).data.slotId in resource.data.participantMap &&
+            get(memberPath).data.slotId in request.resource.data.participantMap &&
+            resource.data.participantMap[get(memberPath).data.slotId].claimedByUid == request.auth.uid &&
+            resource.data.participantMap[get(memberPath).data.slotId].role == 'member' &&
+            isValidParticipantEntry(request.resource.data.participantMap[get(memberPath).data.slotId]) &&
+            request.resource.data.participantMap[get(memberPath).data.slotId].role == 'member' &&
+            request.resource.data.participantMap[get(memberPath).data.slotId].claimedByUid == request.auth.uid
+          )
+        )
+      );
+    }
+
+    // Joining users may ONLY add a brand-new slot keyed by their own auth.uid
+    // OR claim an existing unclaimed 'member' slot explicitly identified by
+    // inviteJoinSlot. Both branches lock against /members/{auth.uid}.slotId.
+    function isValidInviteParticipantChange(circleId) {
+      let memberPath = /databases/$(database)/documents/circles/$(circleId)/members/$(request.auth.uid);
+      let pDiff = request.resource.data.participantMap.diff(resource.data.participantMap);
+      return pDiff.removedKeys().size() == 0 &&
+        pDiff.affectedKeys().size() == 1 &&
+        (!('me' in resource.data.participantMap) ||
+          request.resource.data.participantMap['me'] == resource.data.participantMap['me']) &&
+        (
+          (
+            pDiff.changedKeys().size() == 0 &&
+            pDiff.addedKeys().hasOnly([request.auth.uid]) &&
+            isValidParticipantEntry(request.resource.data.participantMap[request.auth.uid]) &&
+            request.resource.data.participantMap[request.auth.uid].role == 'member' &&
+            request.resource.data.participantMap[request.auth.uid].claimedByUid == request.auth.uid &&
+            getAfter(memberPath).data.slotId == request.auth.uid
+          ) || (
+            'inviteJoinSlot' in request.resource.data &&
+            request.resource.data.inviteJoinSlot is string &&
+            request.resource.data.inviteJoinSlot != 'me' &&
+            pDiff.affectedKeys().hasOnly([request.resource.data.inviteJoinSlot]) &&
+            request.resource.data.inviteJoinSlot in resource.data.participantMap &&
+            request.resource.data.inviteJoinSlot in request.resource.data.participantMap &&
+            (!('claimedByUid' in resource.data.participantMap[request.resource.data.inviteJoinSlot]) ||
+              resource.data.participantMap[request.resource.data.inviteJoinSlot].claimedByUid == null) &&
+            resource.data.participantMap[request.resource.data.inviteJoinSlot].role == 'member' &&
+            isValidParticipantEntry(request.resource.data.participantMap[request.resource.data.inviteJoinSlot]) &&
+            request.resource.data.participantMap[request.resource.data.inviteJoinSlot].role == 'member' &&
+            request.resource.data.participantMap[request.resource.data.inviteJoinSlot].claimedByUid == request.auth.uid &&
+            getAfter(memberPath).data.slotId == request.resource.data.inviteJoinSlot
+          )
+        );
+    }
+
+    function isCircleOwnerUpdate() {
+      return isCircleDocOwner() &&
+        areImmutableFieldsUnchanged(['ownerUid', 'createdAt', 'schemaVersion']);
+    }
+
+    function isCircleMemberUpdate(circleId) {
+      return isCircleDocMember() &&
+        !isCircleDocOwner() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'summary',
+          'participantMap',
+          'updatedAt',
+          'memberUids'
+        ]) &&
+        (request.resource.data.memberUids == resource.data.memberUids || (
+          resource.data.memberUids.hasAll(request.resource.data.memberUids) &&
+          request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1 &&
+          !(request.auth.uid in request.resource.data.memberUids) &&
+          resource.data.ownerUid in request.resource.data.memberUids
+        )) &&
+        isValidMemberParticipantChange(circleId);
+    }
+
+    function isValidInviteJoin(circleId) {
+      let privateInvitePath = /databases/$(database)/documents/circles/$(circleId)/private/invite;
+      let memberPath = /databases/$(database)/documents/circles/$(circleId)/members/$(request.auth.uid);
+      return !isCircleDocMember() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'memberUids',
+          'participantMap',
+          'updatedAt',
+          'inviteJoinProof',
+          'inviteJoinSlot'
+        ]) &&
+        resource.data.invite.enabled == true &&
+        exists(privateInvitePath) &&
+        isValidSha256Hex(get(privateInvitePath).data.codeHash) &&
+        'inviteJoinProof' in request.resource.data &&
+        request.resource.data.inviteJoinProof is string &&
+        request.resource.data.inviteJoinProof ==
+          get(privateInvitePath).data.codeHash + ':' + request.auth.uid &&
+        existsAfter(memberPath) &&
+        getAfter(memberPath).data.uid == request.auth.uid &&
+        getAfter(memberPath).data.role == 'member' &&
+        request.auth.uid in request.resource.data.memberUids &&
+        request.resource.data.memberUids.hasAll(resource.data.memberUids) &&
+        request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1 &&
+        request.resource.data.memberUids.size() <= 50 &&
+        isValidInviteParticipantChange(circleId);
+    }
+
+    function isValidExpense(expenseId, data) {
+      return hasRequiredFields(data, [
+          'id',
+          'type',
+          'title',
+          'category',
+          'dateISO',
+          'totalAmount',
+          'myShare',
+          'splits',
+          'groupId',
+          'revision',
+          'commentCount',
+          'hasOpenDispute',
+          'createdAt',
+          'updatedAt',
+          'updatedByUid',
+          'deletedAt'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'type',
+          'title',
+          'category',
+          'dateISO',
+          'totalAmount',
+          'myShare',
+          'paidByFriendId',
+          'splits',
+          'payers',
+          'canonicalPayers',
+          'canonicalShares',
+          'splitSpec',
+          'originalCurrency',
+          'originalTotalAmount',
+          'fxRate',
+          'notes',
+          'groupId',
+          'revision',
+          'commentCount',
+          'hasOpenDispute',
+          'createdAt',
+          'createdByUid',
+          'updatedAt',
+          'updatedByUid',
+          'deletedAt'
+        ]) &&
+        isBoundedString(data.id, 1, 120) &&
+        data.id == expenseId &&
+        data.type in ['solo', 'i_paid', 'friend_paid'] &&
+        isBoundedString(data.title, 1, 120) &&
+        data.category in [
+          'food',
+          'snacks',
+          'outing',
+          'travel',
+          'shopping',
+          'entertainment',
+          'bills',
+          'other'
+        ] &&
+        isValidDateOnly(data.dateISO) &&
+        isNonNegAmount(data.totalAmount) &&
+        isNonNegAmount(data.myShare) &&
+        data.myShare <= data.totalAmount + 0.01 &&
+        isOptionalNullableString(data, 'paidByFriendId', 1, 120) &&
+        isValidSplitList(data.splits) &&
+        (!('payers' in data) || data.payers == null || isValidPayerList(data.payers)) &&
+        (!('canonicalPayers' in data) || data.canonicalPayers == null || isValidCanonicalList(data.canonicalPayers)) &&
+        (!('canonicalShares' in data) || data.canonicalShares == null || isValidCanonicalList(data.canonicalShares)) &&
+        (!('splitSpec' in data) || data.splitSpec == null || isValidSplitSpec(data.splitSpec)) &&
+        (!('originalCurrency' in data) || data.originalCurrency == null || isValidCurrencyCode(data.originalCurrency)) &&
+        (!('originalTotalAmount' in data) || data.originalTotalAmount == null || isNonNegAmount(data.originalTotalAmount)) &&
+        (!('fxRate' in data) || data.fxRate == null || isValidFxRate(data.fxRate)) &&
+        isOptionalNullableString(data, 'notes', 0, 500) &&
+        isBoundedString(data.groupId, 1, 120) &&
+        data.revision is int &&
+        data.revision >= 1 &&
+        data.revision <= 1000000 &&
+        data.commentCount is int &&
+        data.commentCount >= 0 &&
+        data.commentCount <= 100000 &&
+        data.hasOpenDispute is bool &&
+        isValidDateString(data.createdAt) &&
+        (!('createdByUid' in data) || isBoundedString(data.createdByUid, 1, 128)) &&
+        isValidDateString(data.updatedAt) &&
+        isBoundedString(data.updatedByUid, 1, 128) &&
+        (data.deletedAt == null || isValidDateString(data.deletedAt));
+    }
+
+    function isValidRevisionEntry(revId, data) {
+      return hasRequiredFields(data, [
+          'id',
+          'at',
+          'actorId',
+          'actorName',
+          'action',
+          'summary'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'at',
+          'actorId',
+          'actorName',
+          'action',
+          'summary',
+          'diff'
+        ]) &&
+        isBoundedString(data.id, 1, 120) &&
+        data.id == revId &&
+        isValidDateString(data.at) &&
+        isBoundedString(data.actorId, 1, 128) &&
+        isBoundedString(data.actorName, 1, 60) &&
+        data.action in ['created', 'edited', 'deleted', 'restored', 'commented', 'settled'] &&
+        isBoundedString(data.summary, 1, 300) &&
+        (!('diff' in data) || data.diff == null || (data.diff is map && data.diff.size() <= 20));
+    }
+
+    function isValidComment(commentId, data) {
+      return hasRequiredFields(data, [
+          'id',
+          'authorUid',
+          'authorName',
+          'body',
+          'disputeFlag',
+          'resolvedAt',
+          'createdAt'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'authorUid',
+          'authorName',
+          'body',
+          'disputeFlag',
+          'resolvedAt',
+          'createdAt'
+        ]) &&
+        isBoundedString(data.id, 1, 120) &&
+        data.id == commentId &&
+        isBoundedString(data.authorUid, 1, 128) &&
+        isBoundedString(data.authorName, 1, 60) &&
+        isBoundedString(data.body, 1, 500) &&
+        data.disputeFlag is bool &&
+        (data.resolvedAt == null || isValidDateString(data.resolvedAt)) &&
+        isValidDateString(data.createdAt);
+    }
+
+    function isValidSettlement(settlementId, data) {
+      return hasRequiredFields(data, [
+          'id',
+          'friendId',
+          'direction',
+          'amount',
+          'dateISO',
+          'groupId',
+          'createdAt',
+          'updatedAt',
+          'deletedAt'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'friendId',
+          'toFriendId',
+          'fromActorId',
+          'toActorId',
+          'direction',
+          'amount',
+          'dateISO',
+          'note',
+          'offsetGroupId',
+          'paymentMethod',
+          'groupId',
+          'createdAt',
+          'createdByUid',
+          'updatedAt',
+          'deletedAt'
+        ]) &&
+        isBoundedString(data.id, 1, 120) &&
+        data.id == settlementId &&
+        isBoundedString(data.friendId, 1, 120) &&
+        isOptionalNullableString(data, 'toFriendId', 1, 120) &&
+        isOptionalNullableString(data, 'fromActorId', 1, 128) &&
+        isOptionalNullableString(data, 'toActorId', 1, 128) &&
+        (!('fromActorId' in data) || data.fromActorId == null ||
+          !('toActorId' in data) || data.toActorId == null ||
+          data.fromActorId != data.toActorId) &&
+        data.direction in ['i_paid_friend', 'friend_paid_me', 'peer_to_peer'] &&
+        (data.direction != 'peer_to_peer' || (
+          'toFriendId' in data &&
+          data.toFriendId is string &&
+          data.toFriendId != data.friendId
+        )) &&
+        isPosAmount(data.amount) &&
+        isValidDateOnly(data.dateISO) &&
+        isOptionalNullableString(data, 'note', 0, 200) &&
+        isOptionalNullableString(data, 'offsetGroupId', 1, 120) &&
+        (!('paymentMethod' in data) || data.paymentMethod == null ||
+          data.paymentMethod in ['cash', 'upi', 'bank', 'offset', 'other']) &&
+        isBoundedString(data.groupId, 1, 120) &&
+        isValidDateString(data.createdAt) &&
+        (!('createdByUid' in data) || isBoundedString(data.createdByUid, 1, 128)) &&
+        isValidDateString(data.updatedAt) &&
+        (data.deletedAt == null || isValidDateString(data.deletedAt));
+    }
+
+    function isValidActivityEvent(eventId, data) {
+      return hasRequiredFields(data, [
+          'id',
+          'at',
+          'actorUid',
+          'actorName',
+          'type',
+          'targetId',
+          'summary'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'at',
+          'actorUid',
+          'actorName',
+          'type',
+          'targetId',
+          'summary'
+        ]) &&
+        isBoundedString(data.id, 1, 120) &&
+        data.id == eventId &&
+        isValidDateString(data.at) &&
+        isBoundedString(data.actorUid, 1, 128) &&
+        isBoundedString(data.actorName, 1, 60) &&
+        data.type in ['created', 'edited', 'commented', 'settled', 'disputed', 'joined'] &&
+        isBoundedString(data.targetId, 1, 120) &&
+        isBoundedString(data.summary, 1, 200);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /circles/{circleId} {
+      // Only members can read or list (requires query: where('memberUids', 'array-contains', uid)).
+      allow read: if isCircleDocMember();
+
+      // Creator must be owner, sole initial member, and cannot attach join proof/slot.
+      allow create: if isAuthenticated() &&
+        isValidCircle(request.resource.data) &&
+        !('inviteJoinProof' in request.resource.data) &&
+        !('inviteJoinSlot' in request.resource.data) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.memberUids.size() == 1 &&
+        request.auth.uid in request.resource.data.memberUids &&
+        (!('me' in request.resource.data.participantMap) || (
+          request.resource.data.participantMap['me'].role == 'owner' &&
+          request.resource.data.participantMap['me'].claimedByUid == request.auth.uid
+        ));
+
+      // Owner update, constrained existing-member update (or self-leave), or verified invite join.
+      allow update: if isAuthenticated() &&
+        isValidCircle(request.resource.data) && (
+          isCircleOwnerUpdate() ||
+          isCircleMemberUpdate(circleId) ||
+          isValidInviteJoin(circleId)
+        );
+
+      allow delete: if isCircleDocOwner();
+
+      // -------------------------------------------------------------
+      // Owner-Only Private Docs (invite codeHash secret isolation)
+      // -------------------------------------------------------------
+      match /private/{docId} {
+        allow read: if docId == 'invite' && isCircleOwner(circleId);
+
+        allow create: if docId == 'invite' &&
+          isMemberAfter(circleId) &&
+          getAfter(/databases/$(database)/documents/circles/$(circleId)).data.ownerUid == request.auth.uid &&
+          isValidPrivateInvite(request.resource.data);
+
+        allow update: if docId == 'invite' &&
+          isCircleOwner(circleId) &&
+          isValidPrivateInvite(request.resource.data);
+
+        allow delete: if docId == 'invite' && isCircleOwner(circleId);
+      }
+
+      // -------------------------------------------------------------
+      // Member Lock Docs (immutable per-slot claim locking)
+      // -------------------------------------------------------------
+      match /members/{memberUid} {
+        allow read: if isMember(circleId);
+
+        allow create: if isAuthenticated() &&
+          request.auth.uid == memberUid &&
+          isValidMemberDoc(memberUid, request.resource.data) &&
+          isMemberAfter(circleId) && (
+            (
+              getAfter(/databases/$(database)/documents/circles/$(circleId)).data.ownerUid == request.auth.uid &&
+              request.resource.data.role == 'owner'
+            ) || (
+              request.resource.data.role == 'member' &&
+              exists(/databases/$(database)/documents/circles/$(circleId)) &&
+              get(/databases/$(database)/documents/circles/$(circleId)).data.invite.enabled == true &&
+              exists(/databases/$(database)/documents/circles/$(circleId)/private/invite) &&
+              isValidSha256Hex(get(/databases/$(database)/documents/circles/$(circleId)/private/invite).data.codeHash) &&
+              'inviteJoinProof' in getAfter(/databases/$(database)/documents/circles/$(circleId)).data &&
+              getAfter(/databases/$(database)/documents/circles/$(circleId)).data.inviteJoinProof ==
+                get(/databases/$(database)/documents/circles/$(circleId)/private/invite).data.codeHash + ':' + request.auth.uid &&
+              request.resource.data.slotId in getAfter(/databases/$(database)/documents/circles/$(circleId)).data.participantMap &&
+              getAfter(/databases/$(database)/documents/circles/$(circleId)).data.participantMap[request.resource.data.slotId].claimedByUid == request.auth.uid &&
+              getAfter(/databases/$(database)/documents/circles/$(circleId)).data.participantMap[request.resource.data.slotId].role == 'member'
+            )
+          );
+
+        allow update: if isMember(circleId) &&
+          request.auth.uid == memberUid &&
+          isValidMemberDoc(memberUid, request.resource.data) &&
+          areImmutableFieldsUnchanged(['uid', 'role', 'slotId', 'joinedAt']) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'upiId']);
+
+        allow delete: if isMember(circleId) &&
+          resource.data.role != 'owner' &&
+          (isCircleOwner(circleId) || request.auth.uid == memberUid);
+      }
+
+      // -------------------------------------------------------------
+      // Shared Expenses
+      // -------------------------------------------------------------
+      match /expenses/{expenseId} {
+        allow read: if isMember(circleId);
+
+        allow create: if isMemberAfter(circleId) &&
+          isValidExpense(expenseId, request.resource.data) &&
+          request.resource.data.updatedByUid == request.auth.uid &&
+          (!('createdByUid' in request.resource.data) ||
+            request.resource.data.createdByUid == request.auth.uid) &&
+          (
+            request.resource.data.revision == 1 ||
+            getAfter(/databases/$(database)/documents/circles/$(circleId)).data.ownerUid == request.auth.uid
+          );
+
+        allow update: if isMember(circleId) &&
+          isValidExpense(expenseId, request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'groupId', 'createdAt']) &&
+          isCreatedByUidImmutable() &&
+          request.resource.data.updatedByUid == request.auth.uid &&
+          request.resource.data.revision >= resource.data.revision &&
+          request.resource.data.revision <= resource.data.revision + 1;
+
+        // Soft-delete only via deletedAt so audit history is never orphaned.
+        allow delete: if false;
+
+        // -----------------------------------------------------------
+        // Immutable Write-Once Revision History
+        // -----------------------------------------------------------
+        match /history/{revId} {
+          allow read: if isMember(circleId);
+
+          allow create: if isMemberAfter(circleId) &&
+            expenseExistsAfter(circleId, expenseId) &&
+            isValidRevisionEntry(revId, request.resource.data) &&
+            request.resource.data.actorId == request.auth.uid;
+
+          allow update, delete: if false;
+        }
+
+        // -----------------------------------------------------------
+        // Expense Comments & Dispute Flags
+        // -----------------------------------------------------------
+        match /comments/{commentId} {
+          allow read: if isMember(circleId);
+
+          allow create: if isMemberAfter(circleId) &&
+            expenseExistsAfter(circleId, expenseId) &&
+            isValidComment(commentId, request.resource.data) &&
+            request.resource.data.authorUid == request.auth.uid &&
+            request.resource.data.resolvedAt == null;
+
+          // Author may edit own comment; any circle member may strictly resolve an open dispute.
+          allow update: if isMember(circleId) &&
+            isValidComment(commentId, request.resource.data) &&
+            areImmutableFieldsUnchanged(['id', 'authorUid', 'createdAt']) && (
+              isOwner(resource.data.authorUid) || (
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resolvedAt']) &&
+                resource.data.disputeFlag == true &&
+                resource.data.resolvedAt == null &&
+                request.resource.data.resolvedAt is string &&
+                isValidDateString(request.resource.data.resolvedAt)
+              )
+            );
+
+          allow delete: if isMember(circleId) && isOwner(resource.data.authorUid);
+        }
+      }
+
+      // -------------------------------------------------------------
+      // Shared Settlements
+      // -------------------------------------------------------------
+      match /settlements/{settlementId} {
+        allow read: if isMember(circleId);
+
+        allow create: if isMemberAfter(circleId) &&
+          isValidSettlement(settlementId, request.resource.data) &&
+          (!('createdByUid' in request.resource.data) ||
+            request.resource.data.createdByUid == request.auth.uid);
+
+        allow update: if isMember(circleId) &&
+          isValidSettlement(settlementId, request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'groupId', 'createdAt']) &&
+          isCreatedByUidImmutable();
+
+        // Soft-delete only via deletedAt.
+        allow delete: if false;
+      }
+
+      // -------------------------------------------------------------
+      // Append-Only Circle Activity Feed
+      // -------------------------------------------------------------
+      match /activity/{eventId} {
+        allow read: if isMember(circleId);
+
+        allow create: if isMemberAfter(circleId) &&
+          isValidActivityEvent(eventId, request.resource.data) &&
+          request.resource.data.actorUid == request.auth.uid &&
+          (request.resource.data.type != 'joined' || eventId.matches("^act_join_.+"));
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Default deny all unmatched paths and collection-group queries.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

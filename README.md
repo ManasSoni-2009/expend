@@ -12,7 +12,7 @@
     <a href="https://github.com/ManasSoni-2009/expend/actions/workflows/ci.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/ManasSoni-2009/expend/ci.yml?style=for-the-badge&label=CI&labelColor=141418&color=6CE4AF" alt="CI Status" />
     </a>
-    <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315%20%C2%B7%201.5%20MB-1D1D23?style=for-the-badge&labelColor=141418" alt="Android 8.0 to 15" />
+    <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315%20%C2%B7%201.6%20MB-1D1D23?style=for-the-badge&labelColor=141418" alt="Android 8.0 to 15" />
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-C9B8FF?style=for-the-badge&labelColor=141418" alt="MIT License" />
     </a>
@@ -29,49 +29,77 @@
 
 ---
 
-## Visual Tour
+## What’s New in Expend v2.0
 
-Built around **Material 3 Expressive** matte tonal layers, connected card geometry (`24px` outer caps · `6px` seams), liquid-drag navigation, and zero card-soup clutter across Dark Obsidian and Ceramic Light modes.
+- **1-Tap UPI & Read-Only Web Receipt Links:** Add optional UPI IDs to embed scannable QR codes on receipt PNGs, pay directly via Android UPI apps with safe return-to-settle confirmation, and share zero-server `r.html#...` breakdown links (`https://expend-ef2a8.web.app/r.html`).
+- **Multi-Payer, 5 Split Modes & 100+ Currencies:** Log multi-payer bills, split by **Equal, Exact, %, Shares, or +/- Adjustments**, and record foreign travel receipts with locked FX rates (0/2/3-decimal aware).
+- **Groups / Trips & Cross-Group Rollups:** Organize shared spaces under **People → Groups** with per-group Simplify toggles, default split ratios, archive states, and automatic global rollups per friend.
+- **All-Time Search, Filters, Trash & Desktop Web:** Search across your full ledger history, restore deleted entries within 30 days, switch **Dark / Light / Auto**, and use a responsive desktop layout with keyboard shortcuts (`N`, `/`, `[`, `]`, `1`–`3`).
+- **Opt-In Free Live Shared Circles (Firebase Spark `$0/mo`):** Promote any group to live Firestore sync with revocable invite links, comments, mismatch flags, immutable edit history, and a conditional live Activity bell — still zero ads, limits, or paywalls.
+
+---
+
+## Visual Tour · Expend v2.0
+
+Built around **Material 3 Expressive** matte tonal layers, connected card geometry (`24px` outer caps · `6px` seams), liquid-drag navigation, and zero card-soup clutter across Dark Obsidian, Ceramic Light, and a 3-pane Desktop PWA.
 
 <div align="center">
   <table>
     <tr>
       <td align="center" width="25%">
-        <img src="docs/screenshots/pulse-dark.png" alt="Pulse home in Dark Electric Sage" width="205" />
-        <br /><sub><strong>Pulse · Obsidian Sage</strong><br />Monthly true spend &amp; Keep-style checklist</sub>
+        <img src="docs/screenshots/pulse-dark.png" alt="Pulse home in Dark Electric Sage" width="215" />
+        <br /><sub><strong>Pulse · Obsidian Sage</strong><br />Monthly true spend &amp; open tabs</sub>
       </td>
       <td align="center" width="25%">
-        <img src="docs/screenshots/pulse-light-rose.png" alt="Pulse home in Light Rose Quartz" width="205" />
-        <br /><sub><strong>Pulse · Ceramic Rose</strong><br />Material You light surface &amp; frosted dock</sub>
+        <img src="docs/screenshots/pulse-light-rose.png" alt="Pulse home in Light Rose Quartz" width="215" />
+        <br /><sub><strong>Ceramic &amp; Obsidian</strong><br />Dark, Light &amp; Auto · 6 palettes</sub>
       </td>
       <td align="center" width="25%">
-        <img src="docs/screenshots/quicklog-friend-paid.png" alt="4-second Quick Log sheet" width="205" />
-        <br /><sub><strong>4-Second Quick Log</strong><br />Solo, Friend paid &amp; I paid with Quick type</sub>
+        <img src="docs/screenshots/quicklog-friend-paid.png" alt="4-second Quick Log with multi-payer and 5 split modes" width="215" />
+        <br /><sub><strong>4-Second Quick Log</strong><br />Multi-payer, 5 splits &amp; travel FX</sub>
       </td>
       <td align="center" width="25%">
-        <img src="docs/screenshots/ledger-dark.png" alt="Ledger analytics screen" width="205" />
-        <br /><sub><strong>Ledger Analytics</strong><br />Scrubbable 7D/Month chart &amp; category mix</sub>
+        <img src="docs/screenshots/people-dark.png" alt="People net balance and open tabs" width="215" />
+        <br /><sub><strong>People &amp; Net Balance</strong><br />Auto-netted tabs across months</sub>
       </td>
     </tr>
     <tr>
       <td align="center" width="25%">
-        <img src="docs/screenshots/onboarding-split.png" alt="Interactive onboarding split simulator" width="205" />
-        <br /><sub><strong>Interactive Tour</strong><br />Playable split &amp; swipe-to-settle onboarding</sub>
+        <img src="docs/screenshots/circle-simplify.png" alt="Group debt simplification" width="215" />
+        <br /><sub><strong>Group Simplify</strong><br />Minimum-Cash-Flow trip netting</sub>
       </td>
       <td align="center" width="25%">
-        <img src="docs/screenshots/people-dark.png" alt="People net balance and open tabs" width="205" />
-        <br /><sub><strong>People &amp; Net Balance</strong><br />Auto-netted tabs across months</sub>
+        <img src="docs/screenshots/group-live-sync.png" alt="Free opt-in live shared groups on Firebase Spark" width="215" />
+        <br /><sub><strong>Live Shared Circles</strong><br />Free Firebase sync &amp; invites</sub>
       </td>
       <td align="center" width="25%">
-        <img src="docs/screenshots/circle-simplify.png" alt="Circle debt simplification sheet" width="205" />
-        <br /><sub><strong>Circle Simplify</strong><br />Minimum-Cash-Flow group debt reduction</sub>
+        <img src="docs/screenshots/friend-drawer.png" alt="Friend drawer with UPI QR and audit trail" width="215" />
+        <br /><sub><strong>Friend Drawer &amp; UPI</strong><br />1-tap UPI, partial pay &amp; timeline</sub>
       </td>
       <td align="center" width="25%">
-        <img src="docs/screenshots/friend-drawer.png" alt="Friend itemized drawer" width="205" />
-        <br /><sub><strong>Friend Timeline</strong><br />Full audit trail, partial pay &amp; share</sub>
+        <img src="docs/screenshots/ledger-dark.png" alt="Ledger analytics screen" width="215" />
+        <br /><sub><strong>Ledger Analytics</strong><br />Scrubbable charts &amp; full search</sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/onboarding-split.png" alt="Interactive 5-slide onboarding split lab" width="225" />
+        <br /><sub><strong>Interactive Tour</strong><br />5-slide playable split lab</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/v2-update-tour.png" alt="Expend v2.0 animated update tour" width="225" />
+        <br /><sub><strong>v1 → v2.0 Tour</strong><br />Safe migration &amp; 4-scene guide</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/preferences-cloud.png" alt="Preferences and optional cloud backup" width="225" />
+        <br /><sub><strong>Local-First &amp; Backup</strong><br />Drive appDataFolder &amp; Trash</sub>
       </td>
     </tr>
   </table>
+  <p>
+    <img src="docs/screenshots/desktop-3pane.png" alt="Expend v2.0 Desktop 3-pane Web PWA" width="880" />
+    <br /><sub><strong>Desktop &amp; Tablet 3-Pane PWA</strong> · Keyboard shortcuts (<code>N</code>, <code>/</code>, <code>[</code>, <code>]</code>, <code>1–3</code>), live standing rail &amp; offline IndexedDB</sub>
+  </p>
 </div>
 
 ---

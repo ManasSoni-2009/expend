@@ -1,4 +1,12 @@
-import type { ThemeId, ThemeMode } from '../types/ledger';
+import type { ThemeId, ThemeMode, ThemePreference } from '../types/ledger';
+
+export function resolveThemeMode(preference: ThemePreference): ThemeMode {
+  if (preference === 'light' || preference === 'dark') return preference;
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+  return 'dark';
+}
 
 export interface PaletteTokens {
   surface: string;
@@ -383,6 +391,7 @@ declare global {
     downloadAndInstallUpdate?: (apkUrl: string, versionName: string) => void;
     openExternalUrl?: (url: string) => void;
     openMailto?: (mailtoUrl: string) => void;
+    openUpiPayment?: (upiUri: string) => void;
     getCloudAuthState?: () => string;
     startFirebaseGoogleSignIn?: (
       clientId: string,
@@ -400,7 +409,8 @@ declare global {
   }
 }
 
-export function applyThemeToDocument(themeId: ThemeId, mode: ThemeMode): PaletteTokens {
+export function applyThemeToDocument(themeId: ThemeId, modePref: ThemePreference): PaletteTokens {
+  const mode = resolveThemeMode(modePref);
   const tokens = getThemeTokens(themeId, mode);
   const root = document.documentElement;
 

@@ -12,10 +12,13 @@ import {
 } from '../design/tokens';
 import { formatCurrency, toPaise } from './currency';
 import { formatRelativeDateLabel, getOpenCycleItems } from './ledger';
+import { buildUpiPayUri, encodeQrMatrix, isValidUpiId, normalizeUpiId } from './upi';
 
 export interface ReceiptThemeOptions {
   themeId?: ThemeId;
   mode?: ThemeMode;
+  myUpiId?: string;
+  myDisplayName?: string;
 }
 
 /**
@@ -329,6 +332,25 @@ export function renderFriendReceiptPngBase64(
       }
     }
 
+    const upiEnabled =
+      currency === '₹' &&
+      toPaise(netBalance) > 0 &&
+      Boolean(theme?.myUpiId && isValidUpiId(theme.myUpiId));
+    let qrMatrix: boolean[][] | null = null;
+    if (upiEnabled && theme?.myUpiId) {
+      try {
+        const uri = buildUpiPayUri({
+          pa: theme.myUpiId,
+          pn: theme.myDisplayName || 'expend',
+          am: netBalance,
+          tn: `expend ${friend.name}`,
+        });
+        qrMatrix = encodeQrMatrix(uri);
+      } catch {
+        qrMatrix = null;
+      }
+    }
+
     const width = 640;
     const scale = 2;
     const outerPad = 18;
@@ -341,9 +363,10 @@ export function renderFriendReceiptPngBase64(
       (items.length > 0 ? items.length * rowH : 62) + (extraCount > 0 ? 32 : 0);
     const reconBlockH =
       reconLines.length > 0 ? 28 + reconLines.length * 28 + 42 : 0;
+    const upiBlockH = qrMatrix ? 118 : 0;
     const footerH = 62;
     const height =
-      outerPad + topBarH + heroH + perfGap + rowsBlockH + reconBlockH + footerH + outerPad;
+      outerPad + topBarH + heroH + perfGap + rowsBlockH + reconBlockH + upiBlockH + footerH + outerPad;
 
     const canvas = document.createElement('canvas');
     canvas.width = width * scale;
@@ -559,6 +582,45 @@ export function renderFriendReceiptPngBase64(
         800,
       );
       y += 14;
+    }
+
+    // 4b. Scannable UPI QR Block (only when INR & friend owes you & myUpiId is set)
+    if (qrMatrix && theme?.myUpiId) {
+      const boxY = height - outerPad - footerH - 102;
+      drawRoundedRect(ctx, padX, boxY, width - padX * 2, 90, 20);
+      ctx.fillStyle = mode === 'dark' ? tokens.surfaceContainerHigh : tokens.surfaceContainerLow;
+      ctx.fill();
+
+      const qrBoxSize = 72;
+      const qrX = width - padX - qrBoxSize - 10;
+      const qrY = boxY + 9;
+      drawRoundedRect(ctx, qrX, qrY, qrBoxSize, qrBoxSize, 10);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+
+      const n = qrMatrix.length;
+      const quiet = 6;
+      const cell = (qrBoxSize - quiet * 2) / n;
+      ctx.fillStyle = '#0B0B0D';
+      for (let r = 0; r < n; r += 1) {
+        for (let c = 0; c < n; c += 1) {
+          if (qrMatrix[r][c]) {
+            ctx.fillRect(qrX + quiet + c * cell, qrY + quiet + r * cell, cell + 0.15, cell + 0.15);
+          }
+        }
+      }
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = tokens.onSurface;
+      ctx.font = '700 14px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(`Scan to pay ${formatCurrency(netBalance, currency)}`, padX + 18, boxY + 38);
+      ctx.fillStyle = chrome.subtleText;
+      ctx.font = '500 12px "Inter", system-ui, sans-serif';
+      ctx.fillText(
+        truncateText(ctx, `UPI · ${normalizeUpiId(theme.myUpiId)}`, width - padX * 2 - qrBoxSize - 42),
+        padX + 18,
+        boxY + 59,
+      );
     }
 
     // 5. Quiet Editorial Sign-off Footer

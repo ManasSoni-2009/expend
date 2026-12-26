@@ -18,11 +18,13 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Smartphone,
   Star,
   Sun,
   Trash2,
   X,
 } from 'lucide-react';
+import { isValidUpiId } from '../engine/upi';
 import {
   APP_BRAND,
   CURRENT_RELEASE_NOTES_MD,
@@ -62,6 +64,8 @@ interface SettingsSheetProps {
   onUpdateSettings: (partial: Partial<Settings>) => void;
   onClearAllData: () => void;
   onImportState: (next: TabAppState) => void;
+  onOpenTrash?: () => void;
+  trashCount?: number;
   onShowInfo: (msg: string) => void;
   appVersion: string;
   appVersionCode: number;
@@ -75,11 +79,13 @@ interface SettingsSheetProps {
   onOpenUpdates: () => void;
   onOpenFeedback: () => void;
   onReplayOnboarding: () => void;
+  onReplayV2Tour?: () => void;
   cloudAccount: CloudAccount | null;
+  cloudDriveConnected?: boolean;
   cloudStatus: CloudSyncStatus;
   cloudLastSyncedAt: string | null;
   cloudConfigured: boolean;
-  cloudHasPendingRestore: boolean;
+  cloudPendingRestore?: { localCount: number; remoteCount: number; syncedAt: string | null } | null;
   onSignInGoogle: () => void;
   onSyncNow: () => void;
   onRestoreCloud: () => void;
@@ -144,6 +150,8 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
   onUpdateSettings,
   onClearAllData,
   onImportState,
+  onOpenTrash,
+  trashCount = 0,
   onShowInfo,
   appVersion,
   appVersionCode,
@@ -157,11 +165,13 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
   onOpenUpdates,
   onOpenFeedback,
   onReplayOnboarding,
+  onReplayV2Tour,
   cloudAccount,
+  cloudDriveConnected = true,
   cloudStatus,
   cloudLastSyncedAt,
   cloudConfigured,
-  cloudHasPendingRestore,
+  cloudPendingRestore = null,
   onSignInGoogle,
   onSyncNow,
   onRestoreCloud,
@@ -178,6 +188,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
   const [resetExpanded, setResetExpanded] = useState(false);
   const [whatsChangedExpanded, setWhatsChangedExpanded] = useState(false);
   const [privacyExpanded, setPrivacyExpanded] = useState(false);
+  const [profileExpanded, setProfileExpanded] = useState(false);
+  const [upiDraft, setUpiDraft] = useState(settings.myUpiId ?? '');
+  const [nameDraft, setNameDraft] = useState(settings.myDisplayName ?? '');
   const [confirmClear, setConfirmClear] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const budgetTickTimerRef = useRef<number | null>(null);
@@ -190,6 +203,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
       setResetExpanded(false);
       setWhatsChangedExpanded(false);
       setPrivacyExpanded(false);
+      setProfileExpanded(false);
+      setUpiDraft(settings.myUpiId ?? '');
+      setNameDraft(settings.myDisplayName ?? '');
       setConfirmClear(false);
       setBudgetSavedTick(false);
     }
@@ -292,6 +308,12 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      triggerHaptic('reject');
+      onShowInfo('Backup file too large (max 10 MB)');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const text = typeof reader.result === 'string' ? reader.result : '';
@@ -381,8 +403,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                     value={settings.mode}
                     onChange={(modeVal) => onUpdateSettings({ mode: modeVal })}
                     options={[
-                      { id: 'dark', label: 'Dark', icon: <Moon className="w-4 h-4" /> },
-                      { id: 'light', label: 'Light', icon: <Sun className="w-4 h-4" /> },
+                      { id: 'dark', label: 'Dark', icon: <Moon className="w-3.5 h-3.5" /> },
+                      { id: 'light', label: 'Light', icon: <Sun className="w-3.5 h-3.5" /> },
+                      { id: 'system', label: 'Auto' },
                     ]}
                   />
                 </motion.section>
@@ -553,6 +576,88 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                   </div>
                 </motion.section>
 
+                {/* 3.5 Optional Profile & Receive UPI ID (Strictly on-device for QR & links) */}
+                <motion.section variants={SECTION_STAGGER_ITEM} className="space-y-2">
+                  <div className="matte-well rounded-[24px] overflow-hidden">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.99 }}
+                      transition={SPRING_SNAPPY}
+                      onClick={() => {
+                        triggerHaptic('tick');
+                        setProfileExpanded((v) => !v);
+                      }}
+                      aria-expanded={profileExpanded}
+                      className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <Smartphone className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-medium text-[var(--md-on-surface)]">
+                            Profile &amp; UPI QR
+                          </div>
+                          <div className="text-[12px] text-[var(--md-on-surface-variant)] truncate">
+                            {settings.myUpiId ? settings.myUpiId : 'Optional · add UPI ID to embed QR on receipts'}
+                          </div>
+                        </div>
+                      </div>
+                      <motion.span
+                        animate={{ rotate: profileExpanded ? 180 : 0 }}
+                        transition={SPRING_SNAPPY}
+                        className="text-[var(--md-on-surface-variant)] opacity-75 shrink-0"
+                      >
+                        <ChevronDown className="w-4 h-4" />
+                      </motion.span>
+                    </motion.button>
+
+                    <AccordionSection open={profileExpanded} innerClassName="px-4 pb-4 pt-1 space-y-2.5">
+                      <div className="focus-ring-field rounded-[14px] card-surface">
+                        <input
+                          type="text"
+                          value={nameDraft}
+                          onFocus={(e) => keepInputVisible(e.currentTarget)}
+                          onChange={(e) => setNameDraft(e.target.value)}
+                          placeholder="Display name (e.g. Manas)"
+                          aria-label="Your display name"
+                          className="w-full min-h-[42px] px-3.5 bg-transparent text-sm text-[var(--md-on-surface)] border-0 outline-none"
+                        />
+                      </div>
+                      <div className="focus-ring-field rounded-[14px] card-surface">
+                        <input
+                          type="text"
+                          value={upiDraft}
+                          onFocus={(e) => keepInputVisible(e.currentTarget)}
+                          onChange={(e) => setUpiDraft(e.target.value)}
+                          placeholder="Your UPI ID (e.g. name@okaxis)"
+                          aria-label="Your UPI ID"
+                          className="w-full min-h-[42px] px-3.5 bg-transparent text-sm text-[var(--md-on-surface)] border-0 outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cleanUpi = upiDraft.trim().toLowerCase();
+                          if (cleanUpi && !isValidUpiId(cleanUpi)) {
+                            triggerHaptic('reject');
+                            onShowInfo('Enter a valid UPI ID (e.g. name@okaxis)');
+                            return;
+                          }
+                          onUpdateSettings({
+                            myDisplayName: nameDraft.trim() || undefined,
+                            myUpiId: cleanUpi || undefined,
+                          });
+                          triggerHaptic('confirm');
+                          setProfileExpanded(false);
+                          onShowInfo(cleanUpi ? 'Profile & UPI QR saved' : 'Profile updated');
+                        }}
+                        className="primary-solid-btn w-full min-h-[42px] rounded-full text-xs font-bold cursor-pointer"
+                      >
+                        Save profile
+                      </button>
+                    </AccordionSection>
+                  </div>
+                </motion.section>
+
                 {/* 4. Smooth M3E Connected Local Data List */}
                 <motion.section variants={SECTION_STAGGER_ITEM} className="space-y-2">
                   <div className="text-[13px] font-medium text-[var(--md-on-surface-variant)]">
@@ -560,9 +665,37 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                   </div>
 
                   <div className="flex flex-col gap-[3px]">
+                    {onOpenTrash && (
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.99 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          onClose();
+                          onOpenTrash();
+                        }}
+                        className={`matte-well w-full min-h-[54px] px-4 py-3 ${getGroupedCardRadiusClass(0, 3)} flex items-center justify-between gap-3 text-left cursor-pointer`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <Trash2 className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-[14px] font-medium text-[var(--md-on-surface)]">
+                              Recently deleted
+                            </div>
+                            <div className="text-[12px] text-[var(--md-on-surface-variant)]">
+                              {trashCount > 0
+                                ? `${trashCount} ${trashCount === 1 ? 'item' : 'items'} · restore within 30 days`
+                                : 'Trash is empty'}
+                            </div>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-[var(--md-on-surface-variant)] opacity-70 shrink-0" />
+                      </motion.button>
+                    )}
                     {/* Row 1: Backup & Restore */}
                     <div
-                      className={`matte-well ${getGroupedCardRadiusClass(0, 2)} overflow-hidden`}
+                      className={`matte-well ${getGroupedCardRadiusClass(onOpenTrash ? 1 : 0, onOpenTrash ? 3 : 2)} overflow-hidden`}
                     >
                       <motion.button
                         type="button"
@@ -665,7 +798,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
 
                     {/* Row 2: Clear Local Data */}
                     <div
-                      className={`matte-well ${getGroupedCardRadiusClass(1, 2)} overflow-hidden`}
+                      className={`matte-well ${getGroupedCardRadiusClass(onOpenTrash ? 2 : 1, onOpenTrash ? 3 : 2)} overflow-hidden`}
                     >
                       <motion.button
                         type="button"
@@ -829,13 +962,15 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                                   {cloudAccount.displayName}
                                 </div>
                                 <div className="text-[12px] text-[var(--md-on-surface-variant)] truncate">
-                                  {cloudAccount.email}
-                                  {cloudLastSyncedAt
-                                    ? ` · Synced ${new Date(cloudLastSyncedAt).toLocaleTimeString('en-US', {
-                                        hour: 'numeric',
-                                        minute: '2-digit',
-                                      })}`
-                                    : ''}
+                                  Live groups active ·{' '}
+                                  {cloudStatus === 'drive_reauth_required' || !cloudDriveConnected
+                                    ? 'Drive needs reconnect'
+                                    : cloudLastSyncedAt
+                                      ? `Drive synced ${new Date(cloudLastSyncedAt).toLocaleTimeString('en-US', {
+                                          hour: 'numeric',
+                                          minute: '2-digit',
+                                        })}`
+                                      : 'Drive ready'}
                                 </div>
                               </div>
                             </div>
@@ -853,7 +988,7 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                           </div>
 
                           <AnimatePresence>
-                            {cloudHasPendingRestore && (
+                            {cloudPendingRestore && (
                               <motion.div
                                 initial={{ opacity: 0, y: 4, scale: 0.97 }}
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -861,9 +996,12 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                                 transition={SPRING_SNAPPY}
                                 className="card-surface rounded-[18px] p-3 flex flex-wrap items-center justify-between gap-2"
                               >
-                                <span className="text-[12.5px] font-medium text-[var(--md-on-surface)]">
-                                  Existing Drive backup found
-                                </span>
+                                <div className="text-[12px] text-[var(--md-on-surface)]">
+                                  <div className="font-semibold">Existing Drive backup found</div>
+                                  <div className="text-[11px] text-[var(--md-on-surface-variant)] tabular-nums">
+                                    Local: {cloudPendingRestore.localCount} · Cloud: {cloudPendingRestore.remoteCount}
+                                  </div>
+                                </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   <motion.button
                                     type="button"
@@ -892,38 +1030,51 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                             )}
                           </AnimatePresence>
 
-                          <div className="flex items-center gap-2">
+                          {cloudStatus === 'drive_reauth_required' || !cloudDriveConnected ? (
                             <motion.button
                               type="button"
                               whileTap={{ scale: 0.96 }}
                               transition={SPRING_SNAPPY}
-                              disabled={cloudStatus === 'syncing' || cloudStatus === 'restoring'}
-                              onClick={onSyncNow}
-                              className="flex-1 min-h-[42px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 card-surface text-[var(--md-on-surface)] cursor-pointer disabled:opacity-55"
+                              onClick={onSignInGoogle}
+                              className="primary-solid-btn w-full min-h-[42px] px-4 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                             >
-                              {cloudStatus === 'syncing' ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--md-primary)]" />
-                              ) : (
-                                <CloudUpload className="w-3.5 h-3.5 text-[var(--md-primary)]" />
-                              )}
-                              <span>{cloudStatus === 'syncing' ? 'Syncing…' : 'Sync now'}</span>
+                              <Cloud className="w-3.5 h-3.5" />
+                              <span>Reconnect Google Drive backup</span>
                             </motion.button>
-                            <motion.button
-                              type="button"
-                              whileTap={{ scale: 0.96 }}
-                              transition={SPRING_SNAPPY}
-                              disabled={cloudStatus === 'syncing' || cloudStatus === 'restoring'}
-                              onClick={onRestoreCloud}
-                              className="flex-1 min-h-[42px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 card-surface text-[var(--md-on-surface)] cursor-pointer disabled:opacity-55"
-                            >
-                              {cloudStatus === 'restoring' ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <CloudDownload className="w-3.5 h-3.5" />
-                              )}
-                              <span>{cloudStatus === 'restoring' ? 'Restoring…' : 'Restore'}</span>
-                            </motion.button>
-                          </div>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <motion.button
+                                type="button"
+                                whileTap={{ scale: 0.96 }}
+                                transition={SPRING_SNAPPY}
+                                disabled={cloudStatus === 'syncing' || cloudStatus === 'restoring'}
+                                onClick={onSyncNow}
+                                className="flex-1 min-h-[42px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 card-surface text-[var(--md-on-surface)] cursor-pointer disabled:opacity-55"
+                              >
+                                {cloudStatus === 'syncing' ? (
+                                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--md-primary)]" />
+                                ) : (
+                                  <CloudUpload className="w-3.5 h-3.5 text-[var(--md-primary)]" />
+                                )}
+                                <span>{cloudStatus === 'syncing' ? 'Syncing…' : 'Sync now'}</span>
+                              </motion.button>
+                              <motion.button
+                                type="button"
+                                whileTap={{ scale: 0.96 }}
+                                transition={SPRING_SNAPPY}
+                                disabled={cloudStatus === 'syncing' || cloudStatus === 'restoring'}
+                                onClick={onRestoreCloud}
+                                className="flex-1 min-h-[42px] px-3 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 card-surface text-[var(--md-on-surface)] cursor-pointer disabled:opacity-55"
+                              >
+                                {cloudStatus === 'restoring' ? (
+                                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <CloudDownload className="w-3.5 h-3.5" />
+                                )}
+                                <span>{cloudStatus === 'restoring' ? 'Restoring…' : 'Restore'}</span>
+                              </motion.button>
+                            </div>
+                          )}
                         </motion.div>
                       )}
                     </AnimatePresence>
@@ -1165,25 +1316,47 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                       </AccordionSection>
                     </div>
 
-                    {/* Row 4: Replay Quick Tour */}
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.99 }}
-                      transition={SPRING_SNAPPY}
-                      onClick={() => {
-                        triggerHaptic('tick');
-                        onReplayOnboarding();
-                      }}
-                      className={`matte-well w-full min-h-[52px] px-4 py-3 ${getGroupedCardRadiusClass(4, 5)} flex items-center justify-between gap-3 text-left cursor-pointer`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <Compass className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
-                        <span className="text-[14px] font-medium text-[var(--md-on-surface)]">
-                          Replay quick tour
-                        </span>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-[var(--md-on-surface-variant)] opacity-70 shrink-0" />
-                    </motion.button>
+                    {/* Row 4: Replay Walkthrough / v2 Update Tour */}
+                    <div className="grid grid-cols-1 gap-[3px]">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.99 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          onReplayOnboarding();
+                        }}
+                        className={`matte-well w-full min-h-[52px] px-4 py-3 ${onReplayV2Tour ? 'rounded-t-[6px] rounded-b-[6px]' : getGroupedCardRadiusClass(4, 5)} flex items-center justify-between gap-3 text-left cursor-pointer`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Compass className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
+                          <span className="text-[14px] font-medium text-[var(--md-on-surface)]">
+                            Replay walkthrough
+                          </span>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-[var(--md-on-surface-variant)] opacity-70 shrink-0" />
+                      </motion.button>
+                      {onReplayV2Tour && (
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.99 }}
+                          transition={SPRING_SNAPPY}
+                          onClick={() => {
+                            triggerHaptic('tick');
+                            onReplayV2Tour();
+                          }}
+                          className="matte-well w-full min-h-[52px] px-4 py-3 rounded-t-[6px] rounded-b-[24px] flex items-center justify-between gap-3 text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <ShieldCheck className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
+                            <span className="text-[14px] font-medium text-[var(--md-on-surface)]">
+                              What’s new in v2.0 tour
+                            </span>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-[var(--md-on-surface-variant)] opacity-70 shrink-0" />
+                        </motion.button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Quick GitHub Community Actions: Star repo & Issues / Suggestions */}

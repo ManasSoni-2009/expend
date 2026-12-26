@@ -6,12 +6,16 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   HandCoins,
+  Link2,
   Share2,
+  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
 import type {
+  CrossGroupFriendEntry,
   CurrencySymbol,
   FriendLedger,
   PeerFriendBalance,
@@ -22,6 +26,8 @@ import { SPRING_SNAPPY } from '../design/motion';
 import { getFriendAvatarStyle, getGroupedCardRadiusClass } from '../design/tokens';
 import { formatCurrency, toPaise } from '../engine/currency';
 import { buildWhatsAppSummaryNote, formatRelativeDateLabel } from '../engine/ledger';
+import { buildUpiPayUri, isValidUpiId, openUpiPaymentUri } from '../engine/upi';
+import { buildFriendSnapshotPayload, createShareSnapshotUrl } from '../engine/shareSnapshot';
 import {
   ensureReceiptFonts,
   renderFriendReceiptPngBase64,
@@ -35,32 +41,50 @@ import { keepInputVisible } from '../hooks/useViewportKeyboard';
 interface FriendDrawerProps {
   ledger: FriendLedger | null;
   peerBalances?: PeerFriendBalance[];
+  crossGroupEntries?: CrossGroupFriendEntry[];
   currency: CurrencySymbol;
   themeId?: ThemeId;
   mode: ThemeMode;
+  myUpiId?: string;
+  myDisplayName?: string;
   onClose: () => void;
   onSettle: (friendId: string, netBalance: number, partialAmount?: number, note?: string) => void;
   onSettlePeer?: (fromId: string, toId: string, amount: number, note?: string) => void;
   onDeleteSettlement: (settlementId: string) => void;
   onEditExpense?: (expenseId: string) => void;
+  onUpdateFriendUpi?: (friendId: string, upiId: string) => void;
+  onUpdateFriendSplitRatio?: (friendId: string, ratio: number | undefined) => void;
+  onBeginUpiConfirm?: (info: { friendId: string; friendName: string; amount: number; upiId: string }) => void;
+  onExportFriendCsv?: (friendId: string) => void;
   onShowInfo: (msg: string) => void;
 }
 
 export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
   ledger,
   peerBalances = [],
+  crossGroupEntries = [],
   currency,
   themeId = 'monochrome-ink',
   mode,
+  myUpiId,
+  myDisplayName,
   onClose,
   onSettle,
   onSettlePeer,
   onDeleteSettlement,
   onEditExpense,
+  onUpdateFriendUpi,
+  onUpdateFriendSplitRatio,
+  onBeginUpiConfirm,
+  onExportFriendCsv,
   onShowInfo,
 }) => {
   const [partialOpen, setPartialOpen] = useState(false);
   const [partialInput, setPartialInput] = useState('');
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [upiEditOpen, setUpiEditOpen] = useState(false);
+  const [upiDraft, setUpiDraft] = useState('');
+  const [ratioDraft, setRatioDraft] = useState('');
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [breakdownExpanded, setBreakdownExpanded] = useState(false);
@@ -69,10 +93,16 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
   useEffect(() => {
     setPartialOpen(false);
     setPartialInput('');
+    setShareMenuOpen(false);
+    setUpiEditOpen(false);
+    setUpiDraft(ledger?.friend.upiId ?? '');
+    setRatioDraft(
+      ledger?.friend.defaultSplitRatioWithMe ? String(ledger.friend.defaultSplitRatioWithMe) : '',
+    );
     setCopied(false);
     setBreakdownExpanded(false);
     settleLockRef.current = false;
-  }, [ledger?.friend.id, ledger?.netBalance]);
+  }, [ledger?.friend.id, ledger?.netBalance, ledger?.friend.upiId, ledger?.friend.defaultSplitRatioWithMe]);
 
   const handleFullSettleClick = () => {
     if (!ledger || settleLockRef.current) return;
@@ -83,9 +113,58 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
     }, 500);
   };
 
+  const handlePayViaUpi = () => {
+    if (!ledger || ledger.status !== 'to_pay' || !ledger.friend.upiId || !isValidUpiId(ledger.friend.upiId)) {
+      setUpiEditOpen(true);
+      return;
+    }
+    const amt = Math.abs(ledger.netBalance);
+    const uri = buildUpiPayUri({
+      pa: ledger.friend.upiId,
+      pn: ledger.friend.name,
+      am: amt,
+      tn: `expend settlement`,
+    });
+    const launched = openUpiPaymentUri(uri);
+    if (launched) {
+      onBeginUpiConfirm?.({
+        friendId: ledger.friend.id,
+        friendName: ledger.friend.name,
+        amount: amt,
+        upiId: ledger.friend.upiId,
+      });
+    } else {
+      onShowInfo('No UPI app available');
+    }
+  };
+
+  const handleShareSnapshotLink = async () => {
+    if (!ledger) return;
+    setShareMenuOpen(false);
+    const payload = buildFriendSnapshotPayload(ledger, currency, { myUpiId, myDisplayName });
+    const url = await createShareSnapshotUrl(payload);
+    try {
+      await navigator.clipboard.writeText(url);
+      triggerHaptic('confirm');
+      onShowInfo('Read-only receipt link copied');
+    } catch {
+      onShowInfo('Unable to copy link');
+    }
+  };
+
   const handleCopyNote = async () => {
     if (!ledger) return;
-    const text = buildWhatsAppSummaryNote(ledger, currency);
+    setShareMenuOpen(false);
+    const upiUri =
+      currency === '₹' && toPaise(ledger.netBalance) > 0 && myUpiId && isValidUpiId(myUpiId)
+        ? buildUpiPayUri({
+            pa: myUpiId,
+            pn: myDisplayName || 'expend',
+            am: ledger.netBalance,
+            tn: `expend ${ledger.friend.name}`,
+          })
+        : null;
+    const text = buildWhatsAppSummaryNote(ledger, currency, { upiUri });
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -99,11 +178,26 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
 
   const handleNativeShare = async () => {
     if (!ledger || sharing) return;
+    setShareMenuOpen(false);
     setSharing(true);
     try {
       await ensureReceiptFonts();
-      const text = buildWhatsAppSummaryNote(ledger, currency);
-      const pngBase64 = renderFriendReceiptPngBase64(ledger, currency, { themeId, mode });
+      const upiUri =
+        currency === '₹' && toPaise(ledger.netBalance) > 0 && myUpiId && isValidUpiId(myUpiId)
+          ? buildUpiPayUri({
+              pa: myUpiId,
+              pn: myDisplayName || 'expend',
+              am: ledger.netBalance,
+              tn: `expend ${ledger.friend.name}`,
+            })
+          : null;
+      const text = buildWhatsAppSummaryNote(ledger, currency, { upiUri });
+      const pngBase64 = renderFriendReceiptPngBase64(ledger, currency, {
+        themeId,
+        mode,
+        myUpiId,
+        myDisplayName,
+      });
       if (!pngBase64) {
         triggerHaptic('reject');
         onShowInfo('Unable to render receipt image');
@@ -218,16 +312,41 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                 <div className="mt-5 flex flex-col gap-2.5">
                   {ledger.status !== 'settled' && (
                     <div className="flex items-center gap-2">
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.96, borderRadius: '18px' }}
-                        transition={SPRING_SNAPPY}
-                        onClick={handleFullSettleClick}
-                        className="primary-solid-btn flex-1 min-h-[48px] px-4 rounded-full font-display font-bold text-[14px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
-                        <span>Settle {formatCurrency(Math.abs(ledger.netBalance), currency)}</span>
-                      </motion.button>
+                      {ledger.status === 'to_pay' && currency === '₹' && ledger.friend.upiId && isValidUpiId(ledger.friend.upiId) ? (
+                        <>
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.96, borderRadius: '18px' }}
+                            transition={SPRING_SNAPPY}
+                            onClick={handlePayViaUpi}
+                            className="primary-solid-btn flex-1 min-h-[48px] px-4 rounded-full font-display font-bold text-[14px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Smartphone className="w-4 h-4 shrink-0" />
+                            <span>Pay {formatCurrency(Math.abs(ledger.netBalance), currency)} via UPI</span>
+                          </motion.button>
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.95 }}
+                            transition={SPRING_SNAPPY}
+                            onClick={handleFullSettleClick}
+                            aria-label="Mark settled"
+                            className="w-12 h-12 rounded-full matte-pill flex items-center justify-center cursor-pointer shrink-0"
+                          >
+                            <Check className="w-4 h-4" strokeWidth={2.5} />
+                          </motion.button>
+                        </>
+                      ) : (
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.96, borderRadius: '18px' }}
+                          transition={SPRING_SNAPPY}
+                          onClick={handleFullSettleClick}
+                          className="primary-solid-btn flex-1 min-h-[48px] px-4 rounded-full font-display font-bold text-[14px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} />
+                          <span>Settle {formatCurrency(Math.abs(ledger.netBalance), currency)}</span>
+                        </motion.button>
+                      )}
 
                       <motion.button
                         type="button"
@@ -237,7 +356,7 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                           triggerHaptic('tick');
                           setPartialOpen((v) => !v);
                         }}
-                        className="min-h-[48px] px-4 rounded-full font-semibold text-[13.5px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                        className="min-h-[48px] px-3.5 rounded-full font-semibold text-[13.5px] whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
                         style={{
                           backgroundColor: partialOpen
                             ? 'var(--md-primary-container)'
@@ -253,39 +372,171 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-2">
+                  <div className="relative flex items-center gap-2">
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.97 }}
                       transition={SPRING_SNAPPY}
-                      onClick={() => void handleNativeShare()}
-                      aria-label="Share breakdown receipt"
-                      className="flex-1 min-h-[48px] px-4 rounded-full font-semibold text-[13.5px] flex items-center justify-center gap-2 cursor-pointer"
+                      onClick={() => {
+                        triggerHaptic('tick');
+                        setShareMenuOpen((v) => !v);
+                      }}
+                      aria-expanded={shareMenuOpen}
+                      aria-label="Share breakdown options"
+                      className="flex-1 min-h-[46px] px-4 rounded-full font-semibold text-[13.5px] flex items-center justify-center gap-2 cursor-pointer"
                       style={{
                         backgroundColor: 'var(--md-primary-container)',
                         color: 'var(--md-on-primary-container)',
                       }}
                     >
                       <Share2 className="w-4 h-4 shrink-0" />
-                      <span>Share receipt image</span>
+                      <span>{copied ? 'Copied!' : 'Share receipt'}</span>
                     </motion.button>
 
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.96 }}
-                      transition={SPRING_SNAPPY}
-                      onClick={() => void handleCopyNote()}
-                      aria-label="Copy breakdown text"
-                      className="min-h-[48px] px-4 rounded-full font-semibold text-[13.5px] flex items-center justify-center gap-1.5 matte-pill cursor-pointer shrink-0"
-                    >
-                      {copied ? (
-                        <Check className="w-4 h-4 shrink-0" style={{ color: 'var(--md-collect-fg)' }} />
-                      ) : (
-                        <Copy className="w-4 h-4 shrink-0" />
+                    {currency === '₹' && onUpdateFriendUpi && (
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          setUpiEditOpen((v) => !v);
+                        }}
+                        className="min-h-[46px] px-3.5 rounded-full font-semibold text-[13px] matte-pill flex items-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>{ledger.friend.upiId ? 'UPI' : 'Add UPI'}</span>
+                      </motion.button>
+                    )}
+
+                    <AnimatePresence>
+                      {shareMenuOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                          transition={SPRING_SNAPPY}
+                          className="opaque-popover absolute left-0 right-0 top-[52px] z-30 rounded-[22px] p-1.5 space-y-0.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void handleNativeShare()}
+                            className="w-full min-h-[44px] px-3.5 rounded-[16px] flex items-center gap-3 text-left text-[13.5px] font-medium text-[var(--md-on-surface)] hover:bg-[var(--md-surface-container-high)] cursor-pointer"
+                          >
+                            <Share2 className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
+                            <span>Receipt image{currency === '₹' && myUpiId ? ' with UPI QR' : ''}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleShareSnapshotLink()}
+                            className="w-full min-h-[44px] px-3.5 rounded-[16px] flex items-center gap-3 text-left text-[13.5px] font-medium text-[var(--md-on-surface)] hover:bg-[var(--md-surface-container-high)] cursor-pointer"
+                          >
+                            <Link2 className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
+                            <span>Read-only web link</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyNote()}
+                            className="w-full min-h-[44px] px-3.5 rounded-[16px] flex items-center gap-3 text-left text-[13.5px] font-medium text-[var(--md-on-surface)] hover:bg-[var(--md-surface-container-high)] cursor-pointer"
+                          >
+                            <Copy className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
+                            <span>Copy WhatsApp / UPI text</span>
+                          </button>
+                          {onExportFriendCsv && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShareMenuOpen(false);
+                                onExportFriendCsv(ledger.friend.id);
+                              }}
+                              className="w-full min-h-[44px] px-3.5 rounded-[16px] flex items-center gap-3 text-left text-[13.5px] font-medium text-[var(--md-on-surface)] hover:bg-[var(--md-surface-container-high)] cursor-pointer"
+                            >
+                              <Download className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
+                              <span>Export CSV</span>
+                            </button>
+                          )}
+                        </motion.div>
                       )}
-                      <span>{copied ? 'Copied' : 'Copy'}</span>
-                    </motion.button>
+                    </AnimatePresence>
                   </div>
+
+                  <AnimatePresence>
+                    {upiEditOpen && onUpdateFriendUpi && (
+                      <motion.form
+                        initial={{ opacity: 0, y: -4, scaleY: 0.94 }}
+                        animate={{ opacity: 1, y: 0, scaleY: 1 }}
+                        exit={{ opacity: 0, y: -4, scaleY: 0.96 }}
+                        transition={SPRING_SNAPPY}
+                        style={{ transformOrigin: 'top center' }}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!ledger || !onUpdateFriendUpi) return;
+                          const trimmed = upiDraft.trim().toLowerCase();
+                          if (trimmed && !isValidUpiId(trimmed)) {
+                            triggerHaptic('reject');
+                            onShowInfo('Enter a valid UPI ID (e.g. name@okaxis)');
+                            return;
+                          }
+                          const upiChanged = trimmed !== (ledger.friend.upiId ?? '');
+                          if (upiChanged) {
+                            onUpdateFriendUpi(ledger.friend.id, trimmed);
+                          }
+                          let ratioSaved = false;
+                          if (onUpdateFriendSplitRatio) {
+                            const r = parseFloat(ratioDraft);
+                            const nextRatio =
+                              ratioDraft.trim() && Number.isFinite(r) && r > 0 && r < 100
+                                ? Math.round(r)
+                                : undefined;
+                            if (nextRatio !== ledger.friend.defaultSplitRatioWithMe) {
+                              onUpdateFriendSplitRatio(ledger.friend.id, nextRatio);
+                              ratioSaved = true;
+                            }
+                          }
+                          setUpiEditOpen(false);
+                          if (upiChanged && ratioSaved) onShowInfo('UPI & default ratio saved');
+                          else if (upiChanged) onShowInfo(trimmed ? 'UPI ID saved' : 'UPI ID removed');
+                          else if (ratioSaved) onShowInfo('Default split ratio saved');
+                        }}
+                        className="rounded-[18px] p-2 matte-well space-y-2"
+                      >
+                        <div className="focus-ring-field rounded-[12px] card-surface flex items-center gap-2 pr-1.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={upiDraft}
+                            onFocus={(e) => keepInputVisible(e.currentTarget)}
+                            onChange={(e) => setUpiDraft(e.target.value)}
+                            placeholder={`${ledger.friend.name.toLowerCase()}@okaxis`}
+                            aria-label={`${ledger.friend.name} UPI ID`}
+                            className="flex-1 min-w-0 min-h-[38px] px-3 bg-transparent text-[13.5px] text-[var(--md-on-surface)] border-0 outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="min-h-[32px] px-3 rounded-[10px] text-xs font-bold primary-solid-btn cursor-pointer shrink-0"
+                          >
+                            Save
+                          </button>
+                        </div>
+                        {onUpdateFriendSplitRatio && (
+                          <div className="flex items-center justify-between gap-2 px-1 text-[11.5px] text-[var(--md-on-surface-variant)]">
+                            <span>Default 1-on-1 split (Your %)</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={99}
+                              inputMode="numeric"
+                              value={ratioDraft}
+                              onChange={(e) => setRatioDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+                              placeholder="50"
+                              aria-label="Default split ratio percentage"
+                              className="w-16 min-h-[30px] px-2 rounded-[10px] card-surface text-right font-display font-bold text-xs tabular-nums text-[var(--md-on-surface)] border-0 outline-none"
+                            />
+                          </div>
+                        )}
+                      </motion.form>
+                    )}
+                  </AnimatePresence>
                 </div>
 
               {/* Partial Settlement Inline Input (GPU transform expansion) */}
@@ -339,6 +590,35 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
               className="flex-1 overflow-y-auto no-scrollbar smooth-scroll px-5 pt-1 space-y-4"
               style={{ paddingBottom: 'max(1.75rem, var(--safe-bottom))' }}
             >
+              {/* Cross-Group Net Rollup Card (shown strictly when friend spans >=1 group) */}
+              {crossGroupEntries.length > 0 && crossGroupEntries.some((e) => e.groupId !== null) && (
+                <div className="rounded-[22px] p-3.5 matte-well space-y-2">
+                  <div className="text-[12px] font-semibold text-[var(--md-on-surface-variant)] px-0.5">
+                    Across groups &amp; direct tabs
+                  </div>
+                  <div className="space-y-1.5">
+                    {crossGroupEntries.map((entry) => {
+                      const pos = entry.netBalance > 0;
+                      return (
+                        <div
+                          key={entry.groupId ?? 'direct'}
+                          className="flex items-center justify-between gap-2 text-[13px] px-0.5"
+                        >
+                          <span className="text-[var(--md-on-surface)] truncate">{entry.label}</span>
+                          <span
+                            className="font-display font-bold tabular-nums shrink-0"
+                            style={{ color: pos ? 'var(--md-collect-fg)' : 'var(--md-owe-fg)' }}
+                          >
+                            {pos ? '+' : '−'}
+                            {formatCurrency(Math.abs(entry.netBalance), currency)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {ledger.status !== 'settled' &&
                 (() => {
                   const carried = ledger.simplification.carriedFromPrevSettlement ?? 0;
@@ -748,8 +1028,25 @@ export const FriendDrawer: React.FC<FriendDrawerProps> = memo(({
                           />
 
                           <div className="min-w-0 flex-1">
-                            <div className="font-medium text-[14.5px] text-[var(--md-on-surface)] truncate">
-                              {item.title}
+                            <div className="font-medium text-[14.5px] text-[var(--md-on-surface)] flex items-center gap-1.5 min-w-0">
+                              <span className="truncate">{item.title}</span>
+                              {item.revision && item.revision > 1 && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-[var(--md-surface-container-high)] text-[var(--md-on-surface-variant)] shrink-0">
+                                  Rev {item.revision}
+                                </span>
+                              )}
+                              {item.hasOpenDispute && (
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: 'var(--md-owe-fg)' }}
+                                  aria-label="Open mismatch flag"
+                                />
+                              )}
+                              {!item.hasOpenDispute && item.commentCount && item.commentCount > 0 ? (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] shrink-0">
+                                  {item.commentCount}
+                                </span>
+                              ) : null}
                             </div>
                             <div className="text-[12px] text-[var(--md-on-surface-variant)] flex items-center gap-1.5 mt-0.5 truncate">
                               <span>{formatRelativeDateLabel(item.dateISO)}</span>

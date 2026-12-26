@@ -90,9 +90,11 @@ public class MainActivity extends Activity {
     private final ExecutorService networkExecutor = Executors.newFixedThreadPool(3);
     private int safeTopDp = 0;
     private int safeBottomDp = 0;
+    private int lastImeBottomPx = -1;
     private boolean lastImeVisible = false;
     private boolean pendingOpenUpdatesFromIntent = false;
     private Uri pendingOAuthRedirectUri = null;
+    private String pendingDeepLinkUrl = null;
     private volatile boolean pageLoaded = false;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -162,21 +164,32 @@ public class MainActivity extends Activity {
 
         webView.setOnApplyWindowInsetsListener((view, insets) -> {
             float density = getResources().getDisplayMetrics().density;
+            int nextTopDp;
+            int nextBottomDp;
+            boolean nextImeVisible = lastImeVisible;
+            int nextImeBottomPx = 0;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 int topPx = insets.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout()).top;
                 int navBottomPx = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
                 int imeBottomPx = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                boolean imeVisible = imeBottomPx > navBottomPx;
-                safeTopDp = Math.round(topPx / density);
-                safeBottomDp = imeVisible ? 0 : Math.round(navBottomPx / density);
-                lastImeVisible = imeVisible;
-                view.setPadding(0, 0, 0, imeVisible ? imeBottomPx : 0);
-                view.requestLayout();
+                nextImeVisible = imeBottomPx > navBottomPx;
+                nextTopDp = Math.round(topPx / density);
+                nextBottomDp = nextImeVisible ? 0 : Math.round(navBottomPx / density);
+                nextImeBottomPx = nextImeVisible ? imeBottomPx : 0;
+                if (nextImeBottomPx != lastImeBottomPx) {
+                    lastImeBottomPx = nextImeBottomPx;
+                    view.setPadding(0, 0, 0, nextImeBottomPx);
+                }
             } else {
-                safeTopDp = Math.round(insets.getSystemWindowInsetTop() / density);
-                safeBottomDp = Math.round(insets.getSystemWindowInsetBottom() / density);
+                nextTopDp = Math.round(insets.getSystemWindowInsetTop() / density);
+                nextBottomDp = Math.round(insets.getSystemWindowInsetBottom() / density);
             }
-            pushSafeAreaToWeb();
+            if (nextTopDp != safeTopDp || nextBottomDp != safeBottomDp || nextImeVisible != lastImeVisible) {
+                safeTopDp = nextTopDp;
+                safeBottomDp = nextBottomDp;
+                lastImeVisible = nextImeVisible;
+                pushSafeAreaToWeb();
+            }
             return insets;
         });
 
@@ -205,6 +218,13 @@ public class MainActivity extends Activity {
                     pendingOAuthRedirectUri = null;
                     handleGoogleOAuthRedirect(oauthUri);
                 }
+                if (pendingDeepLinkUrl != null) {
+                    String deepUrl = pendingDeepLinkUrl;
+                    pendingDeepLinkUrl = null;
+                    dispatchDeepLinkToWeb(deepUrl);
+                }
+                // Quietly keep Firebase ID token fresh if nearing 1-hour expiry
+                networkExecutor.execute(() -> ensureFreshFirebaseIdToken(false));
             }
         });
 
@@ -237,7 +257,19 @@ public class MainActivity extends Activity {
         Uri data = intent.getData();
         if (data != null && "com.expend.app".equals(data.getScheme()) && "/oauth2redirect".equals(data.getPath())) {
             pendingOAuthRedirectUri = data;
+        } else if (isExpendWebAppLink(data)) {
+            pendingDeepLinkUrl = data.toString();
         }
+    }
+
+    private static boolean isExpendWebAppLink(Uri data) {
+        if (data == null) return false;
+        String host = data.getHost();
+        String path = data.getPath();
+        return "https".equalsIgnoreCase(data.getScheme())
+            && "expend-ef2a8.web.app".equalsIgnoreCase(host)
+            && path != null
+            && (path.startsWith("/r.html") || path.startsWith("/j.html"));
     }
 
     @Override
@@ -257,6 +289,15 @@ public class MainActivity extends Activity {
                 handleGoogleOAuthRedirect(data);
             } else {
                 pendingOAuthRedirectUri = data;
+            }
+            return;
+        }
+
+        if (isExpendWebAppLink(data)) {
+            if (pageLoaded) {
+                dispatchDeepLinkToWeb(data.toString());
+            } else {
+                pendingDeepLinkUrl = data.toString();
             }
             return;
         }
@@ -364,6 +405,56 @@ public class MainActivity extends Activity {
             "window.__expendOpenUpdates && window.__expendOpenUpdates();",
             null
         ));
+    }
+
+    private void dispatchDeepLinkToWeb(String url) {
+        if (webView == null || url == null || url.isEmpty()) return;
+        final String quoted = JSONObject.quote(url);
+        webView.post(() -> webView.evaluateJavascript(
+            "window.__expendOnDeepLink && window.__expendOnDeepLink(" + quoted + ");",
+            null
+        ));
+    }
+
+    private synchronized String ensureFreshFirebaseIdToken(boolean force) {
+        try {
+            SharedPreferences auth = getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE);
+            String current = auth.getString("firebase_id_token", "");
+            long expiryMs = auth.getLong("firebase_token_expiry", 0L);
+            if (!force && !current.isEmpty() && System.currentTimeMillis() < expiryMs - 120000L) {
+                return current;
+            }
+            String refresh = auth.getString("firebase_refresh_token", "");
+            String apiKey = auth.getString("firebase_api_key", "");
+            if (apiKey.isEmpty()) {
+                apiKey = getString(R.string.firebase_api_key);
+            }
+            if (refresh.isEmpty() || apiKey.isEmpty()) {
+                return current;
+            }
+            Map<String, String> params = new HashMap<>();
+            params.put("grant_type", "refresh_token");
+            params.put("refresh_token", refresh);
+            JSONObject resp = httpPostForm(
+                "https://securetoken.googleapis.com/v1/token?key=" + URLEncoder.encode(apiKey, "UTF-8"),
+                params
+            );
+            String nextId = resp.optString("id_token", "");
+            String nextRefresh = resp.optString("refresh_token", refresh);
+            long expiresIn = resp.optLong("expires_in", 3600L);
+            if (!nextId.isEmpty()) {
+                auth.edit()
+                    .putString("firebase_id_token", nextId)
+                    .putString("firebase_refresh_token", nextRefresh)
+                    .putLong("firebase_token_expiry", System.currentTimeMillis() + expiresIn * 1000L)
+                    .apply();
+                return nextId;
+            }
+            return current;
+        } catch (Exception ignored) {
+            SharedPreferences auth = getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE);
+            return auth.getString("firebase_id_token", "");
+        }
     }
 
     private void emitUpdateEvent(String phase, int progress, String errorMessage, JSONObject releaseJson) {
@@ -474,7 +565,7 @@ public class MainActivity extends Activity {
         String refresh = auth.getString("google_refresh_token", "");
         String clientId = auth.getString("oauth_client_id", "");
         if (refresh.isEmpty() || clientId.isEmpty()) {
-            throw new IOException("Google Drive session expired — sign in again");
+            throw new IOException("DRIVE_REAUTH_REQUIRED");
         }
         Map<String, String> params = new HashMap<>();
         params.put("client_id", clientId);
@@ -586,16 +677,18 @@ public class MainActivity extends Activity {
             SharedPreferences.Editor ed = auth.edit()
                 .remove("pkce_state")
                 .remove("pkce_verifier")
-                .remove("google_refresh_token")
                 .putString("firebase_uid", uid)
                 .putString("email", email)
                 .putString("display_name", displayName.isEmpty() ? "Google User" : displayName)
                 .putString("photo_url", photoUrl)
                 .putString("firebase_id_token", directFirebaseIdToken)
-                .putString("firebase_refresh_token", fbRefresh);
+                .putString("firebase_refresh_token", fbRefresh)
+                .putLong("firebase_token_expiry", System.currentTimeMillis() + 3400L * 1000L);
             if (!googleAccess.isEmpty()) {
                 ed.putString("google_access_token", googleAccess);
                 ed.putLong("google_token_expiry", System.currentTimeMillis() + 3400L * 1000L);
+            } else {
+                ed.remove("google_access_token").remove("google_token_expiry");
             }
             ed.apply();
 
@@ -699,6 +792,7 @@ public class MainActivity extends Activity {
                     .putString("photo_url", photoUrl)
                     .putString("firebase_id_token", fbIdToken)
                     .putString("firebase_refresh_token", fbRefresh)
+                    .putLong("firebase_token_expiry", System.currentTimeMillis() + 3400L * 1000L)
                     .putString("google_access_token", googleAccess)
                     .putLong("google_token_expiry", System.currentTimeMillis() + expiresIn * 1000L);
                 if (!googleRefresh.isEmpty()) {
@@ -1040,7 +1134,28 @@ public class MainActivity extends Activity {
                 acc.put("photoUrl", auth.getString("photo_url", ""));
                 JSONObject wrap = new JSONObject();
                 wrap.put("account", acc);
+                wrap.put("firebaseIdToken", auth.getString("firebase_id_token", ""));
+                long gExp = auth.getLong("google_token_expiry", 0L);
+                String gTok = auth.getString("google_access_token", "");
+                boolean driveOk = !gTok.isEmpty() && System.currentTimeMillis() < gExp - 60000L;
+                wrap.put("driveConnected", driveOk);
                 return wrap.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public String refreshFirebaseIdToken() {
+            try {
+                SharedPreferences auth = getSharedPreferences(AUTH_PREFS_NAME, MODE_PRIVATE);
+                String uid = auth.getString("firebase_uid", "");
+                if (uid.isEmpty()) return "{}";
+                String fresh = ensureFreshFirebaseIdToken(true);
+                JSONObject out = new JSONObject();
+                out.put("firebaseUid", uid);
+                out.put("firebaseIdToken", fresh != null ? fresh : "");
+                return out.toString();
             } catch (Exception e) {
                 return "{}";
             }
@@ -1134,13 +1249,23 @@ public class MainActivity extends Activity {
                         }
                     }
                     int code = conn.getResponseCode();
+                    if (code == 401) {
+                        auth.edit().remove("google_access_token").remove("google_token_expiry").apply();
+                        emitCloudEvent("drive_reauth_required", null, null, null, "Reconnect Google Drive to resume cloud backup");
+                        return;
+                    }
                     if (code < 200 || code >= 300) {
                         throw new IOException("Drive sync failed (" + code + ")");
                     }
                     String syncedAt = java.time.Instant.now().toString();
                     emitCloudEvent("signed_in", null, syncedAt, null, null);
                 } catch (Exception e) {
-                    emitCloudEvent("error", null, null, null, e.getMessage() != null ? e.getMessage() : "Sync failed");
+                    String m = e.getMessage() != null ? e.getMessage() : "Sync failed";
+                    if ("DRIVE_REAUTH_REQUIRED".equals(m)) {
+                        emitCloudEvent("drive_reauth_required", null, null, null, "Reconnect Google Drive to resume cloud backup");
+                    } else {
+                        emitCloudEvent("error", null, null, null, m);
+                    }
                 } finally {
                     if (conn != null) conn.disconnect();
                 }
@@ -1161,7 +1286,12 @@ public class MainActivity extends Activity {
                     String payload = downloadDriveFile(fileId, token);
                     emitCloudEvent("signed_in", null, null, payload, null);
                 } catch (Exception e) {
-                    emitCloudEvent("error", null, null, null, e.getMessage() != null ? e.getMessage() : "Restore failed");
+                    String m = e.getMessage() != null ? e.getMessage() : "Restore failed";
+                    if ("DRIVE_REAUTH_REQUIRED".equals(m)) {
+                        emitCloudEvent("drive_reauth_required", null, null, null, "Reconnect Google Drive to restore backup");
+                    } else {
+                        emitCloudEvent("error", null, null, null, m);
+                    }
                 }
             });
         }
@@ -1474,6 +1604,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void openUpiPayment(String upiUri) {
+            if (upiUri == null || !upiUri.startsWith("upi://pay?")) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent payIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(upiUri));
+                    Intent chooser = Intent.createChooser(payIntent, "Pay via UPI");
+                    startActivity(chooser);
+                } catch (Exception ignored) {
+                    Toast.makeText(MainActivity.this, "No UPI app installed", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void setSystemBars(String surfaceHex, boolean isLightMode) {
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
@@ -1525,11 +1669,17 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void exportFile(String filename, String mimeType, String content) {
+            final String safeRaw = (filename == null ? "expend-export.txt" : filename)
+                .replaceAll("[^a-zA-Z0-9._-]", "_")
+                .replaceAll("^\\.+", "");
+            final String safeName = safeRaw.isEmpty()
+                ? "expend-export.txt"
+                : safeRaw.substring(0, Math.min(80, safeRaw.length()));
             runOnUiThread(() -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     try {
                         ContentValues values = new ContentValues();
-                        values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+                        values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
                         values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
                         values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/expend");
                         ContentResolver resolver = getContentResolver();
@@ -1540,13 +1690,13 @@ public class MainActivity extends Activity {
                                     out.write(content.getBytes(StandardCharsets.UTF_8));
                                 }
                             }
-                            Toast.makeText(MainActivity.this, "Saved to Downloads/expend/" + filename, Toast.LENGTH_SHORT).show();
+                            Toast.makeText(MainActivity.this, "Saved to Downloads/expend/" + safeName, Toast.LENGTH_SHORT).show();
                             return;
                         }
                     } catch (Exception ignored) {
                     }
                 }
-                shareText(filename, content);
+                shareText(safeName, content);
             });
         }
     }

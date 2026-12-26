@@ -35,15 +35,20 @@ export function useViewportKeyboard() {
   useEffect(() => {
     const sync = () => {
       const next = readKeyboardState();
-      document.documentElement.style.setProperty('--vvh', `${Math.round(next.visualHeight)}px`);
-      const heightShrank = next.visualHeight < prevHeightRef.current - 40;
+      const roundedHeight = Math.round(next.visualHeight);
+      if (Math.abs(roundedHeight - prevHeightRef.current) >= 2) {
+        document.documentElement.style.setProperty('--vvh', `${roundedHeight}px`);
+      }
+      const heightShrankSharply = next.visualHeight < prevHeightRef.current - 80;
       const imeJustOpened = next.imeOpen && !prevImeRef.current;
       prevHeightRef.current = next.visualHeight;
       prevImeRef.current = next.imeOpen;
 
       setImeOpen((prev) => (prev === next.imeOpen ? prev : next.imeOpen));
 
-      if ((heightShrank || imeJustOpened || next.imeOpen) && isEditableElement(document.activeElement)) {
+      // Only nudge scroll ONCE when IME genuinely opens or collapses viewport —
+      // never fight the user mid-keystroke on minor viewport scroll/resize events.
+      if ((heightShrankSharply || imeJustOpened) && isEditableElement(document.activeElement)) {
         keepInputVisible(document.activeElement);
       }
     };
@@ -51,13 +56,11 @@ export function useViewportKeyboard() {
     sync();
     const vv = window.visualViewport;
     vv?.addEventListener('resize', sync);
-    vv?.addEventListener('scroll', sync);
     window.addEventListener('resize', sync);
     window.addEventListener('expend-ime-change', sync);
 
     return () => {
       vv?.removeEventListener('resize', sync);
-      vv?.removeEventListener('scroll', sync);
       window.removeEventListener('resize', sync);
       window.removeEventListener('expend-ime-change', sync);
     };
@@ -66,39 +69,63 @@ export function useViewportKeyboard() {
   return { imeOpen };
 }
 
+let activeScrollTimer: number | null = null;
+let activeScrollRaf: number | null = null;
+
 /**
- * Ensures an input (and its surrounding form row) inside an overflow sheet
- * scrolls cleanly into view above an opening Android/iOS soft keyboard and sticky CTAs.
+ * Ensures a focused input row scrolls into view cleanly without fighting
+ * active typing or firing competing smooth-scroll animations.
  */
 export function keepInputVisible(el: HTMLElement | null): void {
   if (!el || typeof window === 'undefined') return;
+  if (activeScrollRaf !== null) {
+    window.cancelAnimationFrame(activeScrollRaf);
+    activeScrollRaf = null;
+  }
+  if (activeScrollTimer !== null) {
+    window.clearTimeout(activeScrollTimer);
+    activeScrollTimer = null;
+  }
 
-  const centerTarget = () => {
+  const nudgeIfClipped = () => {
     try {
+      if (!el.isConnected) return;
       const targetRow = el.closest('[data-scroll-row]') ?? el;
       const scroller = el.closest('.app-scroll, .smooth-scroll') as HTMLElement | null;
       if (scroller) {
         const scrollerRect = scroller.getBoundingClientRect();
         const targetRect = targetRow.getBoundingClientRect();
-        // Position the active input row in the upper ~28% of the scroller so it clears
-        // both the soft keyboard below and any sticky Save footer bar.
-        const desiredTop = scrollerRect.top + Math.min(scrollerRect.height * 0.28, 108);
+        const visibleTop = scrollerRect.top + 16;
+        const visibleBottom = scrollerRect.bottom - 20;
+        // Skip scrolling altogether if the input row is already comfortably visible!
+        if (targetRect.top >= visibleTop && targetRect.bottom <= visibleBottom) {
+          return;
+        }
+        const desiredTop = scrollerRect.top + Math.min(scrollerRect.height * 0.24, 92);
         const delta = targetRect.top - desiredTop;
-        if (Math.abs(delta) > 8) {
+        if (Math.abs(delta) > 10) {
           scroller.scrollTo({
             top: Math.max(0, scroller.scrollTop + delta),
-            behavior: 'smooth',
+            behavior: 'auto',
           });
         }
       } else {
-        targetRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        const r = targetRow.getBoundingClientRect();
+        if (r.top < 16 || r.bottom > window.innerHeight - 20) {
+          targetRow.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+        }
       }
     } catch {
       // Ignore synthetic DOM exceptions
     }
   };
 
-  centerTarget();
-  window.setTimeout(centerTarget, 90);
-  window.setTimeout(centerTarget, 260);
+  activeScrollRaf = window.requestAnimationFrame(() => {
+    activeScrollRaf = null;
+    nudgeIfClipped();
+  });
+  activeScrollTimer = window.setTimeout(() => {
+    activeScrollTimer = null;
+    if (document.activeElement === el) nudgeIfClipped();
+  }, 180);
 }

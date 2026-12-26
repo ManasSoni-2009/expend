@@ -32,6 +32,8 @@ interface HomeViewProps {
   totalToCollect: number;
   onSettleFriend: (friendId: string, netBalance: number) => void;
   onOpenFriend: (friendId: string) => void;
+  onPayUpi?: (friendId: string) => void;
+  onShareFriend?: (friendId: string) => void;
   onEditExpense: (expense: Expense) => void;
   onOpenQuickHangout: () => void;
   onViewAllLedger: () => void;
@@ -53,6 +55,8 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
   totalToCollect,
   onSettleFriend,
   onOpenFriend,
+  onPayUpi,
+  onShareFriend,
   onEditExpense,
   onOpenQuickHangout,
   onViewAllLedger,
@@ -353,6 +357,9 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
                         radiusClass={radiusClass}
                         onSettle={onSettleFriend}
                         onOpenFriend={onOpenFriend}
+                        canPayUpi={isToPay && Boolean(ledger.friend.upiId)}
+                        onPayUpi={onPayUpi}
+                        onShareFriend={onShareFriend}
                         cardClassName="px-3.5 py-3.5"
                       >
                         {({ checkingOff, triggerSettle }) => (

@@ -21,6 +21,8 @@ import type {
   TabAppState,
 } from '../types/ledger';
 import { formatCurrency, fromPaise, toPaise } from './currency';
+import { getActiveExpenses, getActiveFriends, getActiveSettlements } from './auditTrail';
+import { expandExpenseToPairwiseCredits, getMyOutOfPocketPaise } from './multiPayer';
 
 let lastStampMs = 0;
 let idSequence = 0;
@@ -156,13 +158,14 @@ function sortChronological<T extends SortableLedgerEvent>(items: T[]): T[] {
 }
 
 export function getMonthlySummary(state: TabAppState, monthKey: string): MonthlySummary {
+  const activeFriends = getActiveFriends(state);
   const monthExpenses = sortNewestFirst(
-    state.expenses.filter((e) => getMonthKey(e.dateISO) === monthKey),
+    getActiveExpenses(state).filter((e) => getMonthKey(e.dateISO) === monthKey),
   );
   const monthSettlements = sortNewestFirst(
-    state.settlements.filter((s) => getMonthKey(s.dateISO) === monthKey),
+    getActiveSettlements(state).filter((s) => getMonthKey(s.dateISO) === monthKey),
   );
-  const validFriendIds = new Set(state.friends.map((f) => f.id));
+  const validFriendIds = new Set(activeFriends.map((f) => f.id));
 
   let myMonthlySpendPaise = 0;
   let outOfPocketPaise = 0;
@@ -177,14 +180,24 @@ export function getMonthlySummary(state: TabAppState, monthKey: string): Monthly
 
   for (const exp of monthExpenses) {
     const sharePaise = Math.max(0, toPaise(exp.myShare));
-    const totalPaise = Math.max(0, toPaise(exp.totalAmount));
     myMonthlySpendPaise += sharePaise;
+    outOfPocketPaise += getMyOutOfPocketPaise(exp, validFriendIds);
 
-    if (exp.type === 'solo') {
-      outOfPocketPaise += totalPaise;
+    if (exp.payers && exp.payers.length > 1) {
+      const credits = expandExpenseToPairwiseCredits(exp, validFriendIds);
+      const myPaid = getMyOutOfPocketPaise(exp, validFriendIds);
+      if (myPaid >= sharePaise) {
+        iPaidMySharePaise += sharePaise;
+      } else {
+        friendPaidMySharePaise += sharePaise;
+      }
+      for (const c of credits) {
+        if (c.creditorId === 'me') totalLentPaise += c.amountPaise;
+        else if (c.debtorId === 'me') totalOwedPaise += c.amountPaise;
+      }
+    } else if (exp.type === 'solo') {
       soloPaise += sharePaise;
     } else if (exp.type === 'i_paid') {
-      outOfPocketPaise += totalPaise;
       iPaidMySharePaise += sharePaise;
       for (const sp of exp.splits) {
         const spPaise = Math.max(0, toPaise(sp.amount));
@@ -298,6 +311,14 @@ interface RawFriendEvent {
   settlementDirection?: Settlement['direction'];
   sourceExpenseId?: string;
   sourceSettlementId?: string;
+  groupId?: string | null;
+  originalCurrency?: string;
+  originalTotalAmount?: number;
+  revision?: number;
+  history?: Expense['history'];
+  commentCount?: number;
+  hasOpenDispute?: boolean;
+  isMultiPayer?: boolean;
 }
 
 export function getFriendLedgers(
@@ -311,56 +332,78 @@ export function getFriendLedgers(
   totalToPay: number;
   totalToCollect: number;
 } {
+  const activeFriends = getActiveFriends(state);
+  const activeExpenses = getActiveExpenses(state);
+  const activeSettlements = getActiveSettlements(state);
+  const validFriendIds = new Set(activeFriends.map((f) => f.id));
+
   const eventsByFriend = new Map<string, RawFriendEvent[]>();
-  for (const f of state.friends) {
+  for (const f of activeFriends) {
     eventsByFriend.set(f.id, []);
   }
 
-  for (const exp of state.expenses) {
-    if (exp.type === 'i_paid') {
-      const splitCount = exp.splits.filter((sp) => toPaise(sp.amount) > 0).length + (toPaise(exp.myShare) > 0 ? 1 : 0);
-      for (const sp of exp.splits) {
-        const spPaise = toPaise(sp.amount);
-        if (spPaise <= 0) continue;
-        const list = eventsByFriend.get(sp.friendId);
+  for (const exp of activeExpenses) {
+    const credits = expandExpenseToPairwiseCredits(exp, validFriendIds);
+    const splitCount =
+      exp.splits.filter((sp) => toPaise(sp.amount) > 0).length + (toPaise(exp.myShare) > 0 ? 1 : 0);
+    const isMultiPayer = Boolean(exp.payers && exp.payers.length > 1);
+
+    for (const c of credits) {
+      if (c.creditorId === 'me' && c.debtorId !== 'me') {
+        const list = eventsByFriend.get(c.debtorId);
         if (!list) continue;
         list.push({
-          id: `${exp.id}:${sp.friendId}`,
+          id: `${exp.id}:${c.debtorId}`,
           kind: 'expense',
           dateISO: exp.dateISO,
           createdAt: exp.createdAt,
           title: exp.title,
           category: exp.category,
-          delta: fromPaise(spPaise),
+          delta: fromPaise(c.amountPaise),
           totalBill: exp.totalAmount,
           myShare: exp.myShare,
           splitCount,
           expenseType: exp.type,
           sourceExpenseId: exp.id,
+          groupId: exp.groupId ?? null,
+          originalCurrency: exp.originalCurrency,
+          originalTotalAmount: exp.originalTotalAmount,
+          revision: exp.revision,
+          history: exp.history,
+          commentCount: exp.commentCount ?? exp.comments?.length ?? 0,
+          hasOpenDispute: exp.hasOpenDispute,
+          isMultiPayer,
         });
-      }
-    } else if (exp.type === 'friend_paid' && exp.paidByFriendId && toPaise(exp.myShare) > 0) {
-      const sharePaise = toPaise(exp.myShare);
-      const list = eventsByFriend.get(exp.paidByFriendId);
-      if (list) {
+      } else if (c.debtorId === 'me' && c.creditorId !== 'me') {
+        const list = eventsByFriend.get(c.creditorId);
+        if (!list) continue;
         list.push({
-          id: `${exp.id}:paidby`,
+          id: `${exp.id}:paidby:${c.creditorId}`,
           kind: 'expense',
           dateISO: exp.dateISO,
           createdAt: exp.createdAt,
           title: exp.title,
           category: exp.category,
-          delta: fromPaise(-sharePaise),
+          delta: fromPaise(-c.amountPaise),
           totalBill: exp.totalAmount,
-          myShare: fromPaise(sharePaise),
+          myShare: exp.myShare,
+          splitCount,
           expenseType: exp.type,
           sourceExpenseId: exp.id,
+          groupId: exp.groupId ?? null,
+          originalCurrency: exp.originalCurrency,
+          originalTotalAmount: exp.originalTotalAmount,
+          revision: exp.revision,
+          history: exp.history,
+          commentCount: exp.commentCount ?? exp.comments?.length ?? 0,
+          hasOpenDispute: exp.hasOpenDispute,
+          isMultiPayer,
         });
       }
     }
   }
 
-  for (const stl of state.settlements) {
+  for (const stl of activeSettlements) {
     if (stl.direction === 'peer_to_peer') continue;
     const stlPaise = toPaise(stl.amount);
     const list = eventsByFriend.get(stl.friendId);
@@ -375,10 +418,11 @@ export function getFriendLedgers(
       delta: fromPaise(deltaPaise),
       settlementDirection: stl.direction,
       sourceSettlementId: stl.id,
+      groupId: stl.groupId ?? null,
     });
   }
 
-  const ledgers: FriendLedger[] = state.friends.map((friend: Friend) => {
+  const ledgers: FriendLedger[] = activeFriends.map((friend: Friend) => {
     const chrono = sortChronological(eventsByFriend.get(friend.id) ?? []);
     let runningPaise = 0;
     let lastZeroIndex = -1;
@@ -453,7 +497,7 @@ export function getFriendLedgers(
 
     const lastSettlementRawNote =
       lastSettlementIndex >= 0
-        ? (state.settlements.find((s) => s.id === timelineChrono[lastSettlementIndex].sourceSettlementId)?.note?.trim() ?? null)
+        ? (activeSettlements.find((s) => s.id === timelineChrono[lastSettlementIndex].sourceSettlementId)?.note?.trim() ?? null)
         : null;
     const priorBeforeLastSettlementPaise =
       lastSettlementIndex > 0 ? (runningPaiseAtIdx[lastSettlementIndex - 1] ?? 0) : 0;
@@ -546,6 +590,7 @@ export function buildSettlementRecord(
   amount?: number,
   dateISO = getTodayISO(),
   note?: string,
+  extra?: { groupId?: string | null; paymentMethod?: Settlement['paymentMethod']; upiRef?: string },
 ): Settlement | null {
   const balancePaise = toPaise(currentNetBalance);
   if (balancePaise === 0) return null;
@@ -566,6 +611,9 @@ export function buildSettlementRecord(
     dateISO,
     note: note?.trim() || undefined,
     createdAt: stamp.createdAt,
+    ...(extra?.groupId !== undefined ? { groupId: extra.groupId } : {}),
+    ...(extra?.paymentMethod ? { paymentMethod: extra.paymentMethod } : {}),
+    ...(extra?.upiRef ? { upiRef: extra.upiRef } : {}),
   };
 }
 
@@ -730,6 +778,7 @@ export function getOpenCycleItems(ledger: FriendLedger): FriendTimelineItem[] {
 export function buildWhatsAppSummaryNote(
   ledger: FriendLedger,
   currency: CurrencySymbol,
+  opts?: { upiUri?: string | null; snapshotUrl?: string | null },
 ): string {
   const { friend, netBalance, simplification } = ledger;
   const absTotal = formatCurrency(Math.abs(netBalance), currency);
@@ -821,6 +870,8 @@ export function buildWhatsAppSummaryNote(
     '────────────────────',
     ...subtotalLines,
     netLine,
+    ...(opts?.upiUri ? ['', `Pay via UPI: ${opts.upiUri}`] : []),
+    ...(opts?.snapshotUrl ? [`View breakdown: ${opts.snapshotUrl}`] : []),
   ];
   return bodyBlocks.join('\n');
 }
@@ -897,13 +948,17 @@ function describeSimplifiedTransfer(
  * connected component using exact integer minor units (paise).
  */
 export function computeCircleSimplification(state: TabAppState): CircleSimplificationPlan {
-  const validIds = new Set<string>(['me', ...state.friends.map((f) => f.id)]);
+  const activeFriends = getActiveFriends(state);
+  const activeExpenses = getActiveExpenses(state);
+  const activeSettlements = getActiveSettlements(state);
+  const validFriendIds = new Set(activeFriends.map((f) => f.id));
+  const validIds = new Set<string>(['me', ...activeFriends.map((f) => f.id)]);
   const nameById = new Map<string, string>([
     ['me', 'You'],
-    ...state.friends.map((f) => [f.id, f.name] as const),
+    ...activeFriends.map((f) => [f.id, f.name] as const),
   ]);
-  const friendById = new Map<string, Friend>(state.friends.map((f) => [f.id, f]));
-  const participants = ['me', ...state.friends.map((f) => f.id)];
+  const friendById = new Map<string, Friend>(activeFriends.map((f) => [f.id, f]));
+  const participants = ['me', ...activeFriends.map((f) => f.id)];
   const matrix = createSkewMatrix(validIds);
 
   const peerContextMap = new Map<string, { title: string; dateISO: string; createdEpoch: number }>();
@@ -917,25 +972,15 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
     }
   };
 
-  for (const exp of state.expenses) {
-    if (exp.type === 'i_paid') {
-      for (const sp of exp.splits) {
-        if (toPaise(sp.amount) > 0) matrix.addCredit('me', sp.friendId, sp.amount);
-      }
-    } else if (exp.type === 'friend_paid' && exp.paidByFriendId) {
-      if (toPaise(exp.myShare) > 0) {
-        matrix.addCredit(exp.paidByFriendId, 'me', exp.myShare);
-      }
-      for (const sp of exp.splits) {
-        if (toPaise(sp.amount) > 0 && sp.friendId !== exp.paidByFriendId) {
-          matrix.addCredit(exp.paidByFriendId, sp.friendId, sp.amount);
-          recordPeerContext(exp.paidByFriendId, sp.friendId, exp.title, exp.dateISO, exp.createdAt);
-        }
-      }
+  for (const exp of activeExpenses) {
+    const credits = expandExpenseToPairwiseCredits(exp, validFriendIds);
+    for (const c of credits) {
+      matrix.addCredit(c.creditorId, c.debtorId, fromPaise(c.amountPaise));
+      recordPeerContext(c.creditorId, c.debtorId, exp.title, exp.dateISO, exp.createdAt);
     }
   }
 
-  for (const stl of state.settlements) {
+  for (const stl of activeSettlements) {
     if (toPaise(stl.amount) <= 0) continue;
     if (stl.direction === 'i_paid_friend') {
       matrix.addCredit('me', stl.friendId, stl.amount);
@@ -949,7 +994,7 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
   const rawEdges: DirectDebtEdge[] = [];
   const rawPaiseByPair = new Map<string, number>();
   const peerBalancesByFriendId: Record<string, PeerFriendBalance[]> = {};
-  for (const f of state.friends) {
+  for (const f of activeFriends) {
     peerBalancesByFriendId[f.id] = [];
   }
 
@@ -1119,6 +1164,65 @@ export function computeCircleSimplification(state: TabAppState): CircleSimplific
       if (exactCreditor) emitTransfer(d, exactCreditor);
     }
 
+    // Pass 2.5 (Exact Small-Component Partition Solver for 3 <= k <= 10 non-zero nodes):
+    // Finds maximum number of disjoint zero-sum subsets so transfersAfter reaches true mathematical minimum.
+    const remNodes = [
+      ...creditors.filter((c) => c.remPaise > 0).map((c) => ({ ref: c, signed: c.remPaise, isCred: true })),
+      ...debtors.filter((d) => d.remPaise > 0).map((d) => ({ ref: d, signed: -d.remPaise, isCred: false })),
+    ];
+    if (remNodes.length >= 3 && remNodes.length <= 10) {
+      const k = remNodes.length;
+      const fullMask = (1 << k) - 1;
+      const subsetSum = new Int32Array(1 << k);
+      let safe32 = true;
+      for (const node of remNodes) {
+        if (Math.abs(node.signed) > 2_000_000_000) safe32 = false;
+      }
+      if (safe32) {
+        const dp = new Int8Array(1 << k);
+        const choice = new Int32Array(1 << k);
+        for (let mask = 1; mask <= fullMask; mask += 1) {
+          const lsb = mask & -mask;
+          const idx = Math.clz32(lsb) ^ 31;
+          subsetSum[mask] = subsetSum[mask ^ lsb] + remNodes[idx].signed;
+          if (subsetSum[mask] === 0) {
+            dp[mask] = 1;
+            choice[mask] = mask;
+          }
+          for (let sub = (mask - 1) & mask; sub > 0; sub = (sub - 1) & mask) {
+            if (subsetSum[sub] === 0 && dp[mask ^ sub] > 0) {
+              const cand = 1 + dp[mask ^ sub];
+              if (cand > dp[mask]) {
+                dp[mask] = cand;
+                choice[mask] = sub;
+              }
+            }
+          }
+        }
+        if (dp[fullMask] >= 2) {
+          let curMask = fullMask;
+          while (curMask > 0) {
+            const sub = choice[curMask] || curMask;
+            const subCreds: Array<{ id: string; remPaise: number }> = [];
+            const subDebts: Array<{ id: string; remPaise: number }> = [];
+            for (let i = 0; i < k; i += 1) {
+              if ((sub & (1 << i)) === 0) continue;
+              if (remNodes[i].isCred) subCreds.push(remNodes[i].ref);
+              else subDebts.push(remNodes[i].ref);
+            }
+            for (const d of subDebts) {
+              while (d.remPaise > 0) {
+                const avail = subCreds.filter((c) => c.remPaise > 0);
+                if (avail.length === 0) break;
+                emitTransfer(d, avail[0]);
+              }
+            }
+            curMask ^= sub;
+          }
+        }
+      }
+    }
+
     // Pass 3: Greedy Min-Cash-Flow across remaining nodes (preferring existing edges on ties)
     for (const d of debtors) {
       while (d.remPaise > 0) {
@@ -1165,11 +1269,13 @@ export function buildTransferSettlementRecord(
   amount: number,
   dateISO = getTodayISO(),
   note?: string,
+  groupId?: string | null,
 ): Settlement | null {
   const safePaise = toPaise(amount);
   if (safePaise <= 0 || !fromId || !toId || fromId === toId) return null;
   const safeAmt = fromPaise(safePaise);
   const stamp = nextMonotonicStamp('stl');
+  const groupProp = groupId !== undefined ? { groupId } : {};
 
   if (fromId === 'me') {
     return {
@@ -1180,6 +1286,7 @@ export function buildTransferSettlementRecord(
       dateISO,
       note: note?.trim() || undefined,
       createdAt: stamp.createdAt,
+      ...groupProp,
     };
   }
   if (toId === 'me') {
@@ -1191,6 +1298,7 @@ export function buildTransferSettlementRecord(
       dateISO,
       note: note?.trim() || undefined,
       createdAt: stamp.createdAt,
+      ...groupProp,
     };
   }
   return {
@@ -1202,6 +1310,7 @@ export function buildTransferSettlementRecord(
     dateISO,
     note: note?.trim() || 'Peer settlement',
     createdAt: stamp.createdAt,
+    ...groupProp,
   };
 }
 
@@ -1214,7 +1323,9 @@ export function buildCircleRewriteSettlements(
   rawEdges: DirectDebtEdge[],
   simplifiedTransfers: CircleTransfer[],
   dateISO = getTodayISO(),
+  groupId?: string | null,
 ): Settlement[] {
+  const groupProp = groupId !== undefined ? { groupId } : {};
   const validIds = new Set<string>();
   for (const e of rawEdges) {
     validIds.add(e.fromId);
@@ -1262,6 +1373,7 @@ export function buildCircleRewriteSettlements(
           note: 'Simplified group tab',
           offsetGroupId: groupStamp.id,
           createdAt: recStamp.createdAt,
+          ...groupProp,
         });
       } else if (payeeId === 'me') {
         records.push({
@@ -1273,6 +1385,7 @@ export function buildCircleRewriteSettlements(
           note: 'Simplified group tab',
           offsetGroupId: groupStamp.id,
           createdAt: recStamp.createdAt,
+          ...groupProp,
         });
       } else {
         records.push({
@@ -1285,6 +1398,7 @@ export function buildCircleRewriteSettlements(
           note: 'Simplified group tab',
           offsetGroupId: groupStamp.id,
           createdAt: recStamp.createdAt,
+          ...groupProp,
         });
       }
     }
@@ -1305,8 +1419,17 @@ export function buildSimplifiedTransferSettlements(
   toId: string,
   requestedAmount: number,
   dateISO = getTodayISO(),
+  groupId?: string | null,
 ): Settlement[] {
-  const plan = computeCircleSimplification(state);
+  const scopedState =
+    groupId !== undefined
+      ? {
+          ...state,
+          expenses: getActiveExpenses(state).filter((e) => (e.groupId ?? null) === groupId),
+          settlements: getActiveSettlements(state).filter((s) => (s.groupId ?? null) === groupId),
+        }
+      : state;
+  const plan = computeCircleSimplification(scopedState);
   const transfer = plan.simplifiedTransfers.find((t) => t.fromId === fromId && t.toId === toId);
   if (!transfer) return [];
 
@@ -1319,7 +1442,7 @@ export function buildSimplifiedTransferSettlements(
 
   // Simple direct edge matching the transfer amount -> no rewrite needed
   if (directRawPaise >= safePaise) {
-    const rec = buildTransferSettlementRecord(fromId, toId, safeAmt, dateISO);
+    const rec = buildTransferSettlementRecord(fromId, toId, safeAmt, dateISO, undefined, groupId);
     return rec ? [rec] : [];
   }
 
@@ -1346,13 +1469,14 @@ export function buildSimplifiedTransferSettlements(
   const compSimplified = plan.simplifiedTransfers.filter(
     (t) => compSet.has(t.fromId) && compSet.has(t.toId),
   );
-  const rewrites = buildCircleRewriteSettlements(compRawEdges, compSimplified, dateISO);
+  const rewrites = buildCircleRewriteSettlements(compRawEdges, compSimplified, dateISO, groupId);
   const payRec = buildTransferSettlementRecord(
     fromId,
     toId,
     safeAmt,
     dateISO,
     'Settled simplified tab',
+    groupId,
   );
   if (!payRec) return [];
 

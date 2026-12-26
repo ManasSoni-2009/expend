@@ -16,11 +16,11 @@ import {
 } from '../src/engine/firebaseGoogleSync';
 import { shareReceiptWithImage } from '../src/engine/receiptImage';
 import {
-  APOLOGY_STORAGE_KEY,
-  hasSeenMathApology,
-  markMathApologySeen,
-  shouldShowMathApology,
-} from '../src/components/MathFixApologyDialog';
+  V2_TOUR_STORAGE_KEY,
+  hasSeenV2Tour,
+  markV2TourSeen,
+  shouldShowV2Tour,
+} from '../src/components/V2UpdateTourOverlay';
 import { createDemoState } from './fixtures/sampleState';
 
 describe('Production Clean Slate, Breakdown Notes & Cloud Sync Envelope', () => {
@@ -105,7 +105,7 @@ describe('Production Clean Slate, Breakdown Notes & Cloud Sync Envelope', () => 
     }
   });
 
-  it('gates v1.1.9 apology dialog strictly to existing users once per version', () => {
+  it('gates v2.0 update tour strictly to existing users once', () => {
     const g = globalThis as unknown as {
       window?: { localStorage?: Storage };
     };
@@ -128,14 +128,14 @@ describe('Production Clean Slate, Breakdown Notes & Cloud Sync Envelope', () => 
       },
     };
     try {
-      expect(hasSeenMathApology()).toBe(false);
-      expect(shouldShowMathApology(false)).toBe(false); // fresh users do not see it
-      expect(shouldShowMathApology(true)).toBe(true); // users with existing entries see it once
+      expect(hasSeenV2Tour()).toBe(false);
+      expect(shouldShowV2Tour(false)).toBe(false); // brand-new users see 5-slide onboarding only
+      expect(shouldShowV2Tour(true)).toBe(true); // existing v1 upgraders see v2 update tour once
 
-      markMathApologySeen();
-      expect(store.get(APOLOGY_STORAGE_KEY)).toBe('1');
-      expect(hasSeenMathApology()).toBe(true);
-      expect(shouldShowMathApology(true)).toBe(false); // never shows again
+      markV2TourSeen();
+      expect(store.get(V2_TOUR_STORAGE_KEY)).toBe('1');
+      expect(hasSeenV2Tour()).toBe(true);
+      expect(shouldShowV2Tour(true)).toBe(false); // never shows again
     } finally {
       if (prevWindow === undefined) {
         delete g.window;

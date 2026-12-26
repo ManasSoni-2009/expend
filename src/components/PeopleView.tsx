@@ -10,10 +10,15 @@ import {
 import type {
   CircleSimplificationPlan,
   CurrencySymbol,
+  Friend,
   FriendLedger,
+  GroupKind,
+  GroupSummary,
   SmartOffsetPlan,
   ThemeMode,
 } from '../types/ledger';
+import { GroupsList } from './GroupsList';
+import { SegmentedPill } from './SegmentedPill';
 import {
   SECTION_STAGGER_CONTAINER,
   SECTION_STAGGER_ITEM,
@@ -29,16 +34,23 @@ import { keepInputVisible } from '../hooks/useViewportKeyboard';
 
 interface PeopleViewProps {
   ledgers: FriendLedger[];
+  friends: Friend[];
+  groupSummaries: GroupSummary[];
   totalToPay: number;
   totalToCollect: number;
   smartOffsetPlan: SmartOffsetPlan;
   circlePlan: CircleSimplificationPlan;
   currency: CurrencySymbol;
   mode: ThemeMode;
+  initialSubTab?: 'friends' | 'groups';
   onOpenFriend: (friendId: string) => void;
+  onOpenGroup: (groupId: string) => void;
+  onCreateGroup: (draft: { name: string; kind: GroupKind; memberIds: string[]; defaultCurrency?: string }) => void;
   onSettleFriend: (friendId: string, netBalance: number) => void;
   onAddFriend: (name: string) => void;
   onOpenSimplify: () => void;
+  onPayUpi?: (friendId: string) => void;
+  onShareFriend?: (friendId: string) => void;
 }
 
 function getSettledContextSubtitle(ledger: FriendLedger): string {
@@ -54,17 +66,25 @@ function getSettledContextSubtitle(ledger: FriendLedger): string {
 
 export const PeopleView: React.FC<PeopleViewProps> = memo(({
   ledgers,
+  friends,
+  groupSummaries,
   totalToPay,
   totalToCollect,
   smartOffsetPlan,
   circlePlan,
   currency,
   mode,
+  initialSubTab = 'friends',
   onOpenFriend,
+  onOpenGroup,
+  onCreateGroup,
   onSettleFriend,
   onAddFriend,
   onOpenSimplify,
+  onPayUpi,
+  onShareFriend,
 }) => {
+  const [subTab, setSubTab] = useState<'friends' | 'groups'>(initialSubTab);
   const [addingFriend, setAddingFriend] = useState(false);
   const [newName, setNewName] = useState('');
 
@@ -207,6 +227,32 @@ export const PeopleView: React.FC<PeopleViewProps> = memo(({
         </AnimatePresence>
       </motion.section>
 
+      {/* 1.5 FRIENDS | GROUPS SEGMENTED SWITCH (Preserves 3-tab dock) */}
+      <motion.section variants={SECTION_STAGGER_ITEM}>
+        <SegmentedPill
+          layoutId="peopleSubTab"
+          value={subTab}
+          onChange={setSubTab}
+          options={[
+            { id: 'friends', label: 'Friends', count: activeLedgers.length },
+            { id: 'groups', label: 'Groups', count: groupSummaries.filter((g) => !g.group.archivedAt).length },
+          ]}
+        />
+      </motion.section>
+
+      {subTab === 'groups' ? (
+        <motion.section variants={SECTION_STAGGER_ITEM}>
+          <GroupsList
+            summaries={groupSummaries}
+            friends={friends}
+            currency={currency}
+            mode={mode}
+            onOpenGroup={onOpenGroup}
+            onCreateGroup={onCreateGroup}
+          />
+        </motion.section>
+      ) : (
+      <>
       {/* 2. COMPACT SINGLE-ROW SIMPLIFY TRIGGER STRIP (Zero UI Bloat) */}
       {showSimplifyStrip && (
         <motion.section variants={SECTION_STAGGER_ITEM}>
@@ -274,6 +320,9 @@ export const PeopleView: React.FC<PeopleViewProps> = memo(({
                         radiusClass={radiusClass}
                         onSettle={onSettleFriend}
                         onOpenFriend={onOpenFriend}
+                        canPayUpi={isPay && Boolean(ledger.friend.upiId)}
+                        onPayUpi={onPayUpi}
+                        onShareFriend={onShareFriend}
                         cardClassName="px-4 py-4"
                       >
                         {() => (
@@ -380,6 +429,8 @@ export const PeopleView: React.FC<PeopleViewProps> = memo(({
             </section>
           )}
         </motion.div>
+      )}
+      </>
       )}
     </motion.div>
   );

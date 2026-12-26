@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'none'; base-uri 'none';" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Join live group · expend</title>
+    <style>
+      :root {
+        --bg: #0b0b0d;
+        --card: #141418;
+        --well: #1d1d23;
+        --fg: #f5f5f8;
+        --muted: rgba(245, 245, 248, 0.58);
+        --line: rgba(255, 255, 255, 0.09);
+        --btn: #f4f4f6;
+        --btn-fg: #0b0b0d;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f6f5f8;
+          --card: #ffffff;
+          --well: #ecebf2;
+          --fg: #111114;
+          --muted: rgba(17, 17, 20, 0.56);
+          --line: rgba(17, 17, 20, 0.09);
+          --btn: #111114;
+          --btn-fg: #ffffff;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+      }
+      .card {
+        width: 100%;
+        max-width: 400px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        padding: 28px 24px;
+        text-align: center;
+      }
+      h1 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.03em; }
+      p { margin: 10px 0 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
+      a.btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 50px;
+        margin-top: 22px;
+        border-radius: 999px;
+        background: var(--btn);
+        color: var(--btn-fg);
+        text-decoration: none;
+        font-weight: 700;
+        font-size: 15px;
+      }
+      a.secondary {
+        background: var(--well);
+        color: var(--fg);
+        margin-top: 10px;
+        min-height: 44px;
+        font-size: 13.5px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Join live group</h1>
+      <p id="desc">You’ve been invited to share expenses in real time on expend — free, with zero daily limits.</p>
+      <a class="btn" id="openWeb" href="./index.html">Open in expend Web</a>
+      <a class="btn secondary" href="https://github.com/ManasSoni-2009/expend/releases/latest">Get Android APK</a>
+    </main>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const circleId = params.get('c') || '';
+      const validId = /^[a-zA-Z0-9_-]{4,80}$/.test(circleId);
+      const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+      const rawName = hashParams.get('n') || '';
+      if (rawName) {
+        try {
+          const cleanName = decodeURIComponent(rawName).trim().slice(0, 48);
+          if (cleanName) {
+            document.querySelector('h1').textContent = 'Join ' + cleanName;
+          }
+        } catch {}
+      }
+      const openWeb = document.getElementById('openWeb');
+      if (validId) {
+        openWeb.href = './index.html?join=' + encodeURIComponent(circleId) + location.hash;
+      } else {
+        document.getElementById('desc').textContent = 'This invite link appears incomplete or invalid.';
+      }
+    </script>
+  </body>
+</html>

@@ -273,3 +273,26 @@
     scroll-behavior: auto;
   }
 }
+
+.ledger-row-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: 64px;
+}
+
+@media (min-width: 900px) {
+  .desktop-rail {
+    display: flex;
+  }
+  .mobile-dock-shell {
+    display: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .desktop-rail {
+    display: none;
+  }
+  .mobile-dock-shell {
+    display: block;
+  }
+}

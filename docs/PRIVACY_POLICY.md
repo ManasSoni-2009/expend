@@ -12,10 +12,12 @@ All expenses, friend tags (name + avatar color), settlements, preferences, and o
 
 Android Auto Backup explicitly excludes `expend_auth_prefs.xml` so OAuth session credentials are never extracted into device backups.
 
-## 2. Optional Google Sign-In & Google Drive Backup
-Cloud sync is **100% optional** and only activated if you explicitly tap **Sign in** inside **Preferences → Cloud backup**:
+## 2. Optional Google Sign-In, Google Drive Backup & Opt-In Live Groups
+Cloud features are **100% optional** and only activated if you explicitly sign in or tap **Go live** inside a group:
 - **Authentication:** Uses Firebase Authentication (`expend-ef2a8`) with Google Sign-In.
-- **Google Drive Scope:** Requests only the hidden per-app folder scope (`https://www.googleapis.com/auth/drive.appdata`) to read and write a single JSON file (`expend-cloud-sync-v1.json`) in your personal Google Drive appDataFolder. `expend` cannot see or access any other files in your Google Drive.
+- **Google Drive Backup:** Requests only the hidden per-app folder scope (`https://www.googleapis.com/auth/drive.appdata`) to store `expend-cloud-sync-v1.json` in your personal Drive `appDataFolder`.
+- **Opt-In Live Shared Circles (`Cloud Firestore`):** Only groups where you explicitly tap **Go live** upload that group's shared expenses, settlements, edit history, and comments to Firestore. Solo expenses, personal monthly budgets, and non-shared friends stay strictly on your device. Attached bill photos stay **local-only** in IndexedDB (never uploaded to cloud storage).
+- **Zero-Server Receipt Links:** Sharing a read-only `r.html#...` web link encodes only that itemized summary inside the URL hash fragment — nothing is sent to or stored on a server.
 - **Session Removal:** Tapping **Sign out** immediately clears cached tokens from `expend_auth_prefs` on your device.
 
 ## 3. Receipt Sharing

@@ -15,7 +15,15 @@ export type CloudSyncStatus =
   | 'signed_in'
   | 'syncing'
   | 'restoring'
+  | 'drive_reauth_required'
   | 'error';
+
+export class DriveReauthRequiredError extends Error {
+  constructor(message = 'Reconnect Google Drive to resume cloud backup') {
+    super(message);
+    this.name = 'DriveReauthRequiredError';
+  }
+}
 
 export interface CloudBackupPayload {
   app: 'expend';
@@ -155,6 +163,21 @@ export function readWebSession(): StoredWebSession | null {
   }
 }
 
+export function isWebDriveConnected(): boolean {
+  const s = readWebSession();
+  return Boolean(s?.googleAccessToken && Date.now() < (s.expiresAtMs || 0) - 60_000);
+}
+
+function clearWebDriveTokenOnly(): void {
+  const s = readWebSession();
+  if (!s) return;
+  saveWebSession({
+    ...s,
+    googleAccessToken: '',
+    expiresAtMs: 0,
+  });
+}
+
 function saveWebSession(session: StoredWebSession | null): void {
   try {
     if (session) window.localStorage.setItem(KEY_WEB_AUTH, JSON.stringify(session));
@@ -167,6 +190,48 @@ function saveWebSession(session: StoredWebSession | null): void {
 export function clearWebSession(): void {
   saveWebSession(null);
   saveStoredLastSyncedAt(null);
+}
+
+/**
+ * Refreshes the web Firebase ID token (which expires after 3600s) using the
+ * stored Firebase refresh token via Google's Secure Token Service.
+ */
+export async function refreshWebFirebaseToken(
+  cfg: FirebaseRuntimeConfig = resolveFirebaseConfig(),
+): Promise<{ token: string; uid: string } | null> {
+  const session = readWebSession();
+  if (!session?.firebaseRefreshToken || !cfg.apiKey) return null;
+  try {
+    const res = await fetch(
+      `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(cfg.apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: session.firebaseRefreshToken,
+        }),
+      },
+    );
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      id_token?: string;
+      refresh_token?: string;
+      expires_in?: string;
+      user_id?: string;
+    };
+    if (!json.id_token) return null;
+    const uid = json.user_id || session.account.firebaseUid;
+    saveWebSession({
+      ...session,
+      firebaseIdToken: json.id_token,
+      firebaseRefreshToken: json.refresh_token || session.firebaseRefreshToken,
+      expiresAtMs: Date.now() + Math.max(60, Number(json.expires_in) || 3600) * 1000,
+    });
+    return { token: json.id_token, uid };
+  } catch {
+    return null;
+  }
 }
 
 export async function beginWebFirebaseGoogleOAuth(
@@ -281,7 +346,7 @@ export async function completeWebOAuthIfPresent(
     firebaseIdToken: fbJson.idToken,
     firebaseRefreshToken: fbJson.refreshToken,
     googleAccessToken: tokenJson.access_token,
-    expiresAtMs: Date.now() + (tokenJson.expires_in ?? 3500) * 1000,
+    expiresAtMs: Date.now() + 3400 * 1000,
   });
 
   return account;
@@ -291,8 +356,8 @@ export async function uploadStateToDriveWeb(
   state: TabAppState,
 ): Promise<{ syncedAt: string }> {
   const session = readWebSession();
-  if (!session?.googleAccessToken) {
-    throw new Error('Sign in with Google to sync');
+  if (!session?.googleAccessToken || Date.now() >= (session.expiresAtMs || 0) - 60_000) {
+    throw new DriveReauthRequiredError('Reconnect Google Drive to resume cloud backup');
   }
   const syncedAt = new Date().toISOString();
   const payload = buildCloudBackupEnvelope(state, session.account.firebaseUid, syncedAt);
@@ -306,8 +371,8 @@ export async function uploadStateToDriveWeb(
     },
   );
   if (listRes.status === 401) {
-    clearWebSession();
-    throw new Error('Google Drive session expired — sign in again');
+    clearWebDriveTokenOnly();
+    throw new DriveReauthRequiredError('Reconnect Google Drive to resume cloud backup');
   }
   if (!listRes.ok) {
     throw new Error(`Drive lookup failed (${listRes.status})`);
@@ -361,8 +426,8 @@ export async function restoreStateFromDriveWeb(): Promise<{
   syncedAt: string | null;
 } | null> {
   const session = readWebSession();
-  if (!session?.googleAccessToken) {
-    throw new Error('Sign in with Google first');
+  if (!session?.googleAccessToken || Date.now() >= (session.expiresAtMs || 0) - 60_000) {
+    throw new DriveReauthRequiredError('Reconnect Google Drive to restore backup');
   }
   const listRes = await fetch(
     `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${encodeURIComponent(
@@ -372,6 +437,10 @@ export async function restoreStateFromDriveWeb(): Promise<{
       headers: { Authorization: `Bearer ${session.googleAccessToken}` },
     },
   );
+  if (listRes.status === 401) {
+    clearWebDriveTokenOnly();
+    throw new DriveReauthRequiredError('Reconnect Google Drive to restore backup');
+  }
   if (!listRes.ok) throw new Error(`Drive lookup failed (${listRes.status})`);
   const listJson = (await listRes.json()) as { files?: Array<{ id: string }> };
   const fileId = listJson.files?.[0]?.id;

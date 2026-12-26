@@ -13,17 +13,18 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '1.1.9',
-  versionCode: 11,
+  version: '2.0.0',
+  versionCode: 12,
   githubRepo: 'ManasSoni-2009/expend',
   supportEmail: 'manassoni009@gmail.com',
 } as const;
 
-export const CURRENT_RELEASE_NOTES_MD = `### What's new in v1.1.9 (Locked Math Engine)
-- **Fixed Simplified Relay Settlements:** Settling a simplified group transfer in **Simplify tabs** now atomically rewrites its connected component under one shared Undo group before recording the payment—preventing 1-on-1 balances from overshooting (e.g., \`Settled up −₹44.50 → You owe ₹35\`).
-- **Crystal-Clear Post-Settlement Math:** \`FriendDrawer\`, WhatsApp notes, and Receipt PNGs now display **exact prior-balance cause** (\`+₹9.50 before −₹44.50 settled\`), explicit **\`Total +X vs −Y\`** reconciliation, accurate **\`₹48 of ₹55 offset\`** bar labels, and **\`Earlier (₹35 carried)\`** dividers (never mislabeling an unpaid carryover as *settled*).
-- **Exact Integer-Paise Engine & Hard Lock:** Unified all inclusion checks and \`InsightsView\` sorting onto exact paise + epoch timestamps, added inline backdate warnings in **Log expense**, sanitized JSON imports, added \`src/engine/mathInvariants.ts\`, and locked all **12 accounting invariants** behind a **600-step multi-party fuzz test suite**.
-- **One-Time Apology Notice:** Shown once in \`v1.1.9\` strictly for users who already have saved expenses or settlements.`;
+export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.0
+- **1-Tap UPI & Read-Only Web Receipt Links:** Add optional UPI IDs to embed scannable QR codes on Receipt PNGs, pay directly via Android UPI apps with a safe return-to-settle confirmation, and share zero-server \`r.html#...\` web breakdown links.
+- **Multi-Payer, 5 Split Modes & 100+ Currencies:** Log bills paid by multiple people, split by **Equal, Exact, %, Shares, or +/- Adjustments**, and record foreign travel receipts with locked live FX rates (0/2/3-decimal aware).
+- **Groups / Trips & Cross-Group Rollups:** Organize shared spaces under **People → Groups** with per-group Simplify toggles, archive trips, and view automatic global rollups per friend.
+- **All-Time Search, Filters, Trash & Desktop Web:** Search across your entire history with multi-facet filters, restore deleted entries within 30 days, switch **Dark / Light / Auto**, and review ledgers in a responsive 2-pane desktop layout.
+- **Opt-In Free Live Shared Circles:** Promote any group to free Firebase Firestore sync with comments, mismatch flags, immutable edit history, and a conditional live Activity bell—still zero ads, limits, or paywalls.`;
 
 /**
  * Connected Firebase project: Expend (`expend-ef2a8`).

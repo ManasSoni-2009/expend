@@ -16,6 +16,8 @@ export interface SmartParseResult {
   dateHint: 'today' | 'yesterday' | null;
   myShareOverride: number | null;
   suggestedFriend: string | null;
+  currencyHint: string | null;
+  percentRatioHint: number[] | null;
 }
 
 const CATEGORY_KEYWORDS: Array<{ category: ExpenseCategory; words: string[] }> = [
@@ -260,7 +262,28 @@ export function parseSmartLine(rawInput: string, knownFriends: Friend[] = []): S
       dateHint: null,
       myShareOverride: null,
       suggestedFriend: null,
+      currencyHint: null,
+      percentRatioHint: null,
     };
+  }
+
+  // Detect optional ISO currency code hints (e.g. "45 EUR hotel", "1200 THB cab")
+  const isoMatch = clean.match(/\b(INR|USD|EUR|GBP|THB|AED|SGD|JPY|AUD|CAD|MYR|IDR|VND|LKR|NPR|KRW)\b/i);
+  const currencyHint = isoMatch ? isoMatch[1].toUpperCase() : null;
+
+  // Detect optional percent split hint (e.g. "60/40" or "65%")
+  let percentRatioHint: number[] | null = null;
+  const ratioMatch = clean.match(/\b(\d{1,2})\s*\/\s*(\d{1,2})\b/);
+  if (ratioMatch) {
+    const a = Number(ratioMatch[1]);
+    const b = Number(ratioMatch[2]);
+    if (a + b === 100 && a > 0 && b > 0) percentRatioHint = [a, b];
+  } else {
+    const pctMatch = clean.match(/\b(\d{1,2})%\b/);
+    if (pctMatch) {
+      const a = Number(pctMatch[1]);
+      if (a > 0 && a < 100) percentRatioHint = [a, 100 - a];
+    }
   }
 
   // Check date hint keywords before token cleanup
@@ -274,6 +297,9 @@ export function parseSmartLine(rawInput: string, knownFriends: Friend[] = []): S
   // Normalize currency markers, strip ISO dates so "2026-12-20" never parses as amount, and clean punctuation
   let workStr = clean
     .replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g, ' ')
+    .replace(/\b(?:INR|USD|EUR|GBP|THB|AED|SGD|JPY|AUD|CAD|MYR|IDR|VND|LKR|NPR|KRW)\b/gi, ' ')
+    .replace(/\b\d{1,2}\s*\/\s*\d{1,2}\b/g, ' ')
+    .replace(/\b\d{1,2}%\b/g, ' ')
     .replace(/[₹$€£]/g, ' ')
     .replace(/\s*,\s*/g, ' ')
     .replace(/\s*&\s*/g, ' and ');
@@ -469,6 +495,8 @@ export function parseSmartLine(rawInput: string, knownFriends: Friend[] = []): S
       dateHint,
       myShareOverride: null,
       suggestedFriend,
+      currencyHint,
+      percentRatioHint,
     };
   }
 
@@ -494,5 +522,7 @@ export function parseSmartLine(rawInput: string, knownFriends: Friend[] = []): S
     dateHint,
     myShareOverride,
     suggestedFriend,
+    currencyHint,
+    percentRatioHint,
   };
 }

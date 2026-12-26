@@ -1,14 +1,22 @@
 import React, { memo, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeftRight, Receipt, Search, X } from 'lucide-react';
+import { ArrowLeftRight, Receipt, Search, SlidersHorizontal, X } from 'lucide-react';
 import type {
   CurrencySymbol,
   Expense,
   ExpenseCategory,
+  ExpenseGroup,
   Friend,
   MonthlySummary,
+  Settlement,
   SettlementDirection,
 } from '../types/ledger';
+import {
+  countActiveFilters,
+  EMPTY_FILTERS,
+  FilterSheet,
+  type LedgerFilters,
+} from './FilterSheet';
 import {
   SECTION_STAGGER_CONTAINER,
   SECTION_STAGGER_ITEM,
@@ -26,6 +34,9 @@ import { triggerHaptic } from '../design/haptics';
 interface InsightsViewProps {
   selectedMonth: string;
   monthlySummary: MonthlySummary;
+  allExpenses: Expense[];
+  allSettlements: Settlement[];
+  groups: ExpenseGroup[];
   currency: CurrencySymbol;
   friends: Friend[];
   onEditExpense: (expense: Expense) => void;
@@ -42,11 +53,17 @@ function getShortWeekday(dateISO: string): string {
 export const InsightsView: React.FC<InsightsViewProps> = memo(({
   selectedMonth,
   monthlySummary,
+  allExpenses,
+  allSettlements,
+  groups,
   currency,
   friends,
   onEditExpense,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchScope, setSearchScope] = useState<'month' | 'all'>('month');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filters, setFilters] = useState<LedgerFilters>(EMPTY_FILTERS);
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | 'all'>('all');
   const [includeSettlements, setIncludeSettlements] = useState(false);
   const [rhythmWindow, setRhythmWindow] = useState<'7d' | 'month'>('7d');
@@ -121,11 +138,24 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
 
   const activeCategoryMeta = categoryFilter !== 'all' ? getCategoryMeta(categoryFilter) : null;
 
+  const activeFilterCount = countActiveFilters(filters);
+  const groupNameMap = useMemo(
+    () => new Map(groups.map((g) => [g.id, g.name])),
+    [groups],
+  );
+
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const useAllScope = searchScope === 'all' || activeFilterCount > 0;
+    const sourceExpenses = useAllScope
+      ? allExpenses.filter((e) => !e.deletedAt)
+      : monthlySummary.expenses;
+    const sourceSettlements = useAllScope
+      ? allSettlements.filter((s) => !s.deletedAt)
+      : monthlySummary.settlements;
 
     type LedgerRow =
-      | { kind: 'expense'; dateISO: string; createdAt: string; expense: Expense }
+      | { kind: 'expense'; dateISO: string; createdAt: string; expense: Expense; sortAmt: number }
       | {
           kind: 'settlement';
           dateISO: string;
@@ -135,17 +165,33 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
           friendName: string;
           amount: number;
           direction: SettlementDirection;
+          sortAmt: number;
         };
 
     const list: LedgerRow[] = [];
 
-    for (const exp of monthlySummary.expenses) {
+    for (const exp of sourceExpenses) {
       if (categoryFilter !== 'all' && exp.category !== categoryFilter) continue;
+      if (filters.type !== 'all' && exp.type !== filters.type) continue;
+      if (filters.friendId !== 'all') {
+        const involvesFriend =
+          exp.paidByFriendId === filters.friendId ||
+          exp.splits.some((s) => s.friendId === filters.friendId) ||
+          (exp.payers?.some((p) => p.participantId === filters.friendId) ?? false);
+        if (!involvesFriend) continue;
+      }
+      if (filters.groupId === 'direct' && exp.groupId) continue;
+      if (filters.groupId !== 'all' && filters.groupId !== 'direct' && exp.groupId !== filters.groupId) {
+        continue;
+      }
+      if (filters.dateFrom && exp.dateISO < filters.dateFrom) continue;
+      if (filters.dateTo && exp.dateISO > filters.dateTo) continue;
       if (q) {
         const payer = exp.paidByFriendId ? friendNameMap.get(exp.paidByFriendId) ?? '' : '';
         const splitNames = exp.splits.map((s) => friendNameMap.get(s.friendId) ?? '').join(' ');
+        const gName = exp.groupId ? groupNameMap.get(exp.groupId) ?? '' : '';
         const catLabel = getCategoryMeta(exp.category).label;
-        const haystack = `${exp.title} ${catLabel} ${exp.category} ${payer} ${splitNames}`.toLowerCase();
+        const haystack = `${exp.title} ${catLabel} ${exp.category} ${payer} ${splitNames} ${gName} ${exp.notes ?? ''}`.toLowerCase();
         if (!haystack.includes(q)) continue;
       }
       list.push({
@@ -153,11 +199,21 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
         dateISO: exp.dateISO,
         createdAt: exp.createdAt,
         expense: exp,
+        sortAmt: exp.myShare,
       });
     }
 
-    if (includeSettlements && categoryFilter === 'all') {
-      for (const stl of monthlySummary.settlements) {
+    if (includeSettlements && categoryFilter === 'all' && filters.type === 'all') {
+      for (const stl of sourceSettlements) {
+        if (filters.friendId !== 'all' && stl.friendId !== filters.friendId && stl.toFriendId !== filters.friendId) {
+          continue;
+        }
+        if (filters.groupId === 'direct' && stl.groupId) continue;
+        if (filters.groupId !== 'all' && filters.groupId !== 'direct' && stl.groupId !== filters.groupId) {
+          continue;
+        }
+        if (filters.dateFrom && stl.dateISO < filters.dateFrom) continue;
+        if (filters.dateTo && stl.dateISO > filters.dateTo) continue;
         const fName = friendNameMap.get(stl.friendId) ?? 'Friend';
         const toName = stl.toFriendId ? friendNameMap.get(stl.toFriendId) ?? 'Friend' : '';
         const title =
@@ -177,12 +233,14 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
           friendName: fName,
           amount: stl.amount,
           direction: stl.direction,
+          sortAmt: stl.amount,
         });
       }
     }
 
-    return list.sort((a, b) =>
-      compareEventsNewestFirst(
+    return list.sort((a, b) => {
+      if (filters.sortBy === 'highest') return b.sortAmt - a.sortAmt;
+      const cmp = compareEventsNewestFirst(
         {
           id: a.kind === 'expense' ? a.expense.id : a.id,
           dateISO: a.dateISO,
@@ -195,15 +253,22 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
           createdAt: b.createdAt,
           kind: b.kind,
         },
-      ),
-    );
+      );
+      return filters.sortBy === 'oldest' ? -cmp : cmp;
+    });
   }, [
     monthlySummary.expenses,
     monthlySummary.settlements,
+    allExpenses,
+    allSettlements,
+    searchScope,
+    filters,
+    activeFilterCount,
     categoryFilter,
     searchQuery,
     includeSettlements,
     friendNameMap,
+    groupNameMap,
   ]);
 
   return (
@@ -542,30 +607,136 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
           </button>
         </div>
 
-        {/* Flat Matte Search Input */}
-        <div className="card-surface focus-ring-field rounded-full px-4 py-1 flex items-center gap-2.5">
-          <Search className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search momos, Rahul, travel..."
-            aria-label="Search monthly ledger"
-            className="flex-1 min-w-0 min-h-[42px] bg-transparent text-sm text-[var(--md-on-surface)] placeholder:text-[var(--md-on-surface-variant)] border-0 outline-none"
-          />
-          {searchQuery && (
+        {/* Flat Matte Search Input with Inline Month | All Scope + Filter Button */}
+        <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0 card-surface focus-ring-field rounded-full pl-3.5 pr-1.5 py-1 flex items-center gap-2">
+            <Search className="w-4 h-4 text-[var(--md-on-surface-variant)] shrink-0" />
+            <input
+              id="ledger-search-input"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={searchScope === 'all' ? 'Search all history…' : 'Search momos, Rahul…'}
+              aria-label="Search ledger"
+              className="flex-1 min-w-0 min-h-[40px] bg-transparent text-sm text-[var(--md-on-surface)] placeholder:text-[var(--md-on-surface-variant)] border-0 outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--md-on-surface-variant)] cursor-pointer"
+              onClick={() => {
+                triggerHaptic('tick');
+                setSearchScope((s) => (s === 'month' ? 'all' : 'month'));
+              }}
+              className="h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer shrink-0 transition-colors"
+              style={{
+                backgroundColor:
+                  searchScope === 'all' ? 'var(--md-primary-container)' : 'var(--md-surface-container-high)',
+                color:
+                  searchScope === 'all' ? 'var(--md-on-primary-container)' : 'var(--md-on-surface-variant)',
+              }}
             >
-              <X className="w-4 h-4" />
+              {searchScope === 'all' ? 'All' : 'Month'}
             </button>
-          )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tick');
+              setFilterOpen(true);
+            }}
+            aria-label="Open ledger filters"
+            className="relative w-12 h-12 rounded-full card-surface flex items-center justify-center text-[var(--md-on-surface)] cursor-pointer shrink-0"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            {activeFilterCount > 0 && (
+              <span
+                className="absolute top-2 right-2 w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center"
+                style={{ backgroundColor: 'var(--md-primary)', color: 'var(--md-on-primary)' }}
+              >
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
         </div>
 
-        {/* M3E Contiguous Grouped Transaction Rows */}
+        {/* Active Removable Filter Chips */}
+        {activeFilterCount > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {filters.friendId !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setFilters((f) => ({ ...f, friendId: 'all' }))}
+                className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                style={{ backgroundColor: 'var(--md-primary-container)', color: 'var(--md-on-primary-container)' }}
+              >
+                <span>{friendNameMap.get(filters.friendId) ?? 'Friend'}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {filters.groupId !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setFilters((f) => ({ ...f, groupId: 'all' }))}
+                className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                style={{ backgroundColor: 'var(--md-primary-container)', color: 'var(--md-on-primary-container)' }}
+              >
+                <span>{filters.groupId === 'direct' ? 'Direct tabs' : groupNameMap.get(filters.groupId) ?? 'Group'}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {filters.type !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setFilters((f) => ({ ...f, type: 'all' }))}
+                className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                style={{ backgroundColor: 'var(--md-primary-container)', color: 'var(--md-on-primary-container)' }}
+              >
+                <span>{filters.type === 'solo' ? 'Solo' : filters.type === 'i_paid' ? 'I paid' : 'Friend paid'}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {(filters.dateFrom || filters.dateTo) && (
+              <button
+                type="button"
+                onClick={() => setFilters((f) => ({ ...f, dateFrom: '', dateTo: '' }))}
+                className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer tabular-nums"
+                style={{ backgroundColor: 'var(--md-primary-container)', color: 'var(--md-on-primary-container)' }}
+              >
+                <span>{filters.dateFrom || '…'} → {filters.dateTo || '…'}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            {filters.sortBy !== 'newest' && (
+              <button
+                type="button"
+                onClick={() => setFilters((f) => ({ ...f, sortBy: 'newest' }))}
+                className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                style={{ backgroundColor: 'var(--md-primary-container)', color: 'var(--md-on-primary-container)' }}
+              >
+                <span>Sort: {filters.sortBy}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFilters(EMPTY_FILTERS)}
+              className="h-7 px-2.5 rounded-full text-[11px] font-semibold matte-well text-[var(--md-on-surface-variant)] shrink-0 cursor-pointer"
+            >
+              Clear all
+            </button>
+          </div>
+        )}
+
+        {/* M3E Contiguous Grouped Transaction Rows (content-visibility optimized for All time) */}
         {filteredRows.length === 0 ? (
           <div className="card-surface rounded-[24px] p-6 text-center">
             <p className="text-sm font-medium text-[var(--md-on-surface)] m-0">
@@ -639,7 +810,7 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
                     triggerHaptic('tick');
                     onEditExpense(exp);
                   }}
-                  className={`card-surface w-full min-h-[64px] px-4 py-3 ${radiusClass} flex items-center justify-between gap-3 text-left cursor-pointer`}
+                  className={`card-surface ledger-row-cv w-full min-h-[64px] px-4 py-3 ${radiusClass} flex items-center justify-between gap-3 text-left cursor-pointer`}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <CategoryBadge category={exp.category} size="md" />
@@ -668,6 +839,16 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
           </div>
         )}
       </motion.section>
+
+      <FilterSheet
+        open={filterOpen}
+        filters={filters}
+        friends={friends}
+        groups={groups}
+        onChange={setFilters}
+        onReset={() => setFilters(EMPTY_FILTERS)}
+        onClose={() => setFilterOpen(false)}
+      />
     </motion.div>
   );
 });

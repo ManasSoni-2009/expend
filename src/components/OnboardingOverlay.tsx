@@ -11,8 +11,12 @@ import {
   ArrowRight,
   Check,
   Cloud,
+  Globe,
+  QrCode,
   RotateCcw,
-  TextCursorInput,
+  ShieldCheck,
+  Smartphone,
+  Users,
 } from 'lucide-react';
 import { SPRING_EXPRESSIVE, SPRING_SNAPPY } from '../design/motion';
 import { triggerHaptic } from '../design/haptics';
@@ -54,6 +58,7 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
   // Slide 2: Playable Bill Split state
   const [splitIncludesMe, setSplitIncludesMe] = useState(true);
   const [splitFriends, setSplitFriends] = useState<string[]>(['Rahul']);
+  const [splitPreviewMode, setSplitPreviewMode] = useState<'equal' | 'percent' | 'multi'>('equal');
   const [playedSplit, setPlayedSplit] = useState(false);
 
   // Slide 3: Playable Swipe-to-Settle state
@@ -67,6 +72,7 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
     setDir(1);
     setSplitIncludesMe(true);
     setSplitFriends(['Rahul']);
+    setSplitPreviewMode('equal');
     setPlayedSplit(false);
     setDemoSettled(false);
     dragX.set(0);
@@ -108,7 +114,7 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
   };
 
   const goStep = (next: number) => {
-    if (next < 0 || next > 3) return;
+    if (next < 0 || next > 4) return;
     triggerHaptic('tick');
     setDir(next >= step ? 1 : -1);
     setStep(next);
@@ -134,8 +140,8 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
       >
         {/* Top Row: Segmented Progress Pills & Skip */}
         <div className="flex items-center justify-between gap-4 pt-2 pb-4 shrink-0">
-          <div className="flex items-center gap-1.5 flex-1 max-w-[160px]" aria-label={`Step ${step + 1} of 4`}>
-            {[0, 1, 2, 3].map((idx) => {
+          <div className="flex items-center gap-1.5 flex-1 max-w-[180px]" aria-label={`Step ${step + 1} of 5`}>
+            {[0, 1, 2, 3, 4].map((idx) => {
               const active = idx === step;
               const passed = idx < step;
               return (
@@ -158,7 +164,7 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
             })}
           </div>
 
-          {step < 3 ? (
+          {step < 4 ? (
             <button
               type="button"
               onClick={() => {
@@ -289,6 +295,29 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
                     </span>
                   </div>
 
+                  <div className="flex items-center gap-1.5">
+                    {(['equal', 'percent', 'multi'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          setPlayedSplit(true);
+                          setSplitPreviewMode(m);
+                        }}
+                        className="h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer"
+                        style={{
+                          backgroundColor:
+                            splitPreviewMode === m ? 'var(--md-primary-container)' : 'var(--md-surface-container-high)',
+                          color:
+                            splitPreviewMode === m ? 'var(--md-on-primary-container)' : 'var(--md-on-surface-variant)',
+                        }}
+                      >
+                        {m === 'equal' ? 'Equal' : m === 'percent' ? '% Ratio' : 'Multi-payer'}
+                      </button>
+                    ))}
+                  </div>
+
                   {/* Interactive Tappable Friend Chips */}
                   <div className="flex flex-wrap gap-2">
                     <motion.button
@@ -378,7 +407,7 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
                       >
                         {splitIncludesMe
                           ? `Only ${formatCurrency(myMonthlySpend, currency)} enters your monthly spend.`
-                          : `Excluded yourself — ₹0 added to your spend!`}
+                          : `Excluded yourself — ${formatCurrency(0, currency)} added to your spend!`}
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -468,6 +497,10 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
                             {formatCurrency(280, currency)}
                           </span>
                         </motion.div>
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--md-on-surface-variant)] px-1 pt-2">
+                          <Smartphone className="w-3.5 h-3.5 text-[var(--md-primary)]" />
+                          <span>Swipe left on any open tab for 1-tap UPI &amp; Share receipt</span>
+                        </div>
                       </>
                     ) : (
                       <motion.div
@@ -523,11 +556,75 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
                 className="space-y-6 w-full"
               >
                 <div className="space-y-2">
-                  <h2 className="font-display font-extrabold text-[27px] leading-[1.15] tracking-[-0.03em] text-[var(--md-on-surface)] m-0">
-                    Fast shortcuts, calm by design.
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-semibold matte-well text-[var(--md-primary)]">
+                    Built for real trips &amp; UPI
+                  </div>
+                  <h2 className="font-display font-extrabold text-[26px] leading-[1.15] tracking-[-0.03em] text-[var(--md-on-surface)] m-0">
+                    Groups, FX &amp; scannable receipts.
                   </h2>
                   <p className="text-[13.5px] leading-relaxed text-[var(--md-on-surface-variant)] m-0">
-                    Type expenses naturally, simplify multi-friend loops into minimum transfers, and keep everything private on your phone.
+                    Organize trips cleanly, lock travel currency rates offline, and share PNG breakdowns with embedded UPI QR codes.
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="card-surface rounded-[24px] p-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: 'var(--md-primary-container)', color: 'var(--md-on-primary-container)' }}
+                      >
+                        <Users className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="font-display font-semibold text-[15px]">Goa Trip</div>
+                        <div className="text-[11.5px] text-[var(--md-on-surface-variant)]">4 people · Simplify on</div>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold matte-well inline-flex items-center gap-1">
+                      <Globe className="w-3 h-3 text-[var(--md-primary)]" />
+                      EUR → INR
+                    </span>
+                  </div>
+
+                  <div className="card-surface rounded-[24px] p-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-[14px] matte-well flex items-center justify-center text-[var(--md-primary)] shrink-0">
+                        <QrCode className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="font-display font-semibold text-[15px]">Receipt PNG + r.html</div>
+                        <div className="text-[11.5px] text-[var(--md-on-surface-variant)]">Zero-server link &amp; UPI QR ready</div>
+                      </div>
+                    </div>
+                    <span
+                      className="text-[12px] font-display font-bold tabular-nums"
+                      style={{ color: 'var(--md-collect-fg)' }}
+                    >
+                      +{formatCurrency(840, currency)}
+                    </span>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {step === 4 && (
+              <motion.div
+                key="onboard-4"
+                custom={dir}
+                variants={SLIDE_VARIANTS}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={SPRING_SNAPPY}
+                className="space-y-6 w-full"
+              >
+                <div className="space-y-2">
+                  <h2 className="font-display font-extrabold text-[27px] leading-[1.15] tracking-[-0.03em] text-[var(--md-on-surface)] m-0">
+                    Offline-first. Live when you want.
+                  </h2>
+                  <p className="text-[13.5px] leading-relaxed text-[var(--md-on-surface-variant)] m-0">
+                    No accounts required, zero daily limits, zero ads. Upgrade any group to free live sync whenever friends join in.
                   </p>
                 </div>
 
@@ -535,14 +632,14 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
                 <div className="flex flex-col gap-[3px]">
                   <div className="card-surface rounded-t-[24px] rounded-b-[6px] p-4 flex items-start gap-3.5">
                     <div className="w-10 h-10 rounded-[14px] matte-well flex items-center justify-center text-[var(--md-primary)] shrink-0">
-                      <TextCursorInput className="w-4 h-4" />
+                      <ShieldCheck className="w-4 h-4" />
                     </div>
                     <div>
                       <div className="font-display font-semibold text-[14.5px] text-[var(--md-on-surface)]">
-                        Quick type parser
+                        100% private &amp; local-first
                       </div>
                       <div className="text-[12px] text-[var(--md-on-surface-variant)] mt-0.5">
-                        Write “250 to Rahul momos” or “1200 Rahul paid split Aman Dev” to auto-fill everything.
+                        Works completely offline with 30-day Trash recovery and JSON/CSV exports anytime.
                       </div>
                     </div>
                   </div>
@@ -553,10 +650,10 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
                     </div>
                     <div>
                       <div className="font-display font-semibold text-[14.5px] text-[var(--md-on-surface)]">
-                        Circle simplify &amp; image receipts
+                        Exact debt simplification
                       </div>
                       <div className="text-[12px] text-[var(--md-on-surface-variant)] mt-0.5">
-                        Collapse multi-way debts automatically and share visual receipt summaries directly to friends.
+                        Minimum-transfer solver collapses multi-way loops to exact integer paise.
                       </div>
                     </div>
                   </div>
@@ -567,10 +664,10 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
                     </div>
                     <div>
                       <div className="font-display font-semibold text-[14.5px] text-[var(--md-on-surface)]">
-                        Local-first · Optional Drive sync
+                        Optional Google Drive &amp; Live Circles
                       </div>
                       <div className="text-[12px] text-[var(--md-on-surface-variant)] mt-0.5">
-                        Everything works 100% offline. Optional Google Drive cloud sync is always available inside Preferences whenever you want it.
+                        Sign in later inside Preferences whenever you want cloud backups or live shared groups.
                       </div>
                     </div>
                   </div>
@@ -600,7 +697,7 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
             whileTap={{ scale: 0.97, borderRadius: '18px' }}
             transition={SPRING_SNAPPY}
             onClick={() => {
-              if (step < 3) {
+              if (step < 4) {
                 goStep(step + 1);
               } else {
                 triggerHaptic('confirm');
@@ -609,8 +706,8 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
             }}
             className="primary-solid-btn flex-1 h-[54px] px-6 rounded-full font-display font-bold text-[15.5px] flex items-center justify-center gap-2 cursor-pointer"
           >
-            <span>{step < 3 ? 'Continue' : 'Start tracking'}</span>
-            {step < 3 ? (
+            <span>{step < 4 ? 'Continue' : 'Start tracking'}</span>
+            {step < 4 ? (
               <ArrowRight className="w-4 h-4" strokeWidth={2.4} />
             ) : (
               <Check className="w-4 h-4" strokeWidth={2.7} />

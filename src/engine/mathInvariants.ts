@@ -1,5 +1,9 @@
 import type { TabAppState } from '../types/ledger';
 import { toPaise } from './currency';
+import { getActiveExpenses, getActiveFriends, getActiveGroups, getActiveSettlements } from './auditTrail';
+import { getExpensePaidPaiseMap, getExpenseSharePaiseMap } from './multiPayer';
+import { solveSplit } from './splitEngine';
+import { convertAmountWithFx } from './fxService';
 import {
   computeCircleSimplification,
   getFriendLedgers,
@@ -218,6 +222,120 @@ export function checkLedgerInvariants(
       violations.push({
         code: 'DAILY_SERIES_SUM_MISMATCH',
         message: `${monthKey}: dailySeries=${daySumPaise}p vs spend=${spendPaise}p`,
+      });
+    }
+  }
+
+  // 13–15. Multi-payer conservation, splitSpec exactness & FX snapshot consistency
+  const activeFriends = getActiveFriends(state);
+  const validFriendIds = new Set(activeFriends.map((f) => f.id));
+  for (const exp of getActiveExpenses(state)) {
+    const totalPaise = toPaise(exp.totalAmount);
+    if (exp.payers && exp.payers.length > 0) {
+      const paidMap = getExpensePaidPaiseMap(exp, validFriendIds);
+      const shareMap = getExpenseSharePaiseMap(exp, validFriendIds);
+      const paidSum = Array.from(paidMap.values()).reduce((a, b) => a + b, 0);
+      const shareSum = Array.from(shareMap.values()).reduce((a, b) => a + b, 0);
+      if (paidSum !== totalPaise || shareSum !== totalPaise) {
+        violations.push({
+          code: 'MULTIPAYER_CONSERVATION_BROKEN',
+          message: `Expense ${exp.id}: paidSum=${paidSum}p, shareSum=${shareSum}p, total=${totalPaise}p`,
+        });
+      }
+    }
+    if (exp.splitSpec && exp.splitSpec.inputs.length > 0) {
+      const pIds = exp.splitSpec.inputs.map((i) => i.participantId);
+      const res = solveSplit(exp.totalAmount, pIds, exp.splitSpec.mode, exp.splitSpec.inputs);
+      const specSum = Object.values(res.sharesPaise).reduce((a, b) => a + b, 0);
+      if (!res.valid || specSum !== totalPaise) {
+        violations.push({
+          code: 'SPLIT_SPEC_MISMATCH',
+          message: `Expense ${exp.id}: splitSpec(${exp.splitSpec.mode}) valid=${res.valid} sum=${specSum}p vs total=${totalPaise}p`,
+        });
+      }
+    }
+    if (exp.fxRate && typeof exp.originalTotalAmount === 'number') {
+      const expectedBase = convertAmountWithFx(exp.originalTotalAmount, exp.fxRate);
+      if (toPaise(expectedBase) !== totalPaise) {
+        violations.push({
+          code: 'FX_SNAPSHOT_MISMATCH',
+          message: `Expense ${exp.id}: converted=${expectedBase} vs stored total=${exp.totalAmount}`,
+        });
+      }
+    }
+  }
+
+  // 16. Soft-delete isolation: deleted expense IDs must never appear in monthly summaries
+  const deletedExpIds = new Set(state.expenses.filter((e) => Boolean(e.deletedAt)).map((e) => e.id));
+  if (deletedExpIds.size > 0) {
+    for (const monthKey of monthKeys) {
+      const summary = getMonthlySummary(state, monthKey);
+      if (summary.expenses.some((e) => deletedExpIds.has(e.id))) {
+        violations.push({
+          code: 'SOFT_DELETE_LEAKED_INTO_SUMMARY',
+          message: `${monthKey}: soft-deleted expense leaked into getMonthlySummary`,
+        });
+      }
+    }
+  }
+
+  // 17. Group rollup parity (single-pass per group for O(G + F) speed):
+  //     sum(group edge with 'me') + ungrouped edge with 'me' === global FriendLedger.netBalance
+  const activeGroups = getActiveGroups(state);
+  const knownGroupIds = new Set(activeGroups.map((g) => g.id));
+  const activeExpenses = getActiveExpenses(state);
+  const activeSettlements = getActiveSettlements(state);
+  const rollupPaiseByFriend = new Map<string, number>();
+
+  const accumulateBucket = (bucketGroupId: string | null) => {
+    const scopedExpenses = activeExpenses.filter((e) =>
+      bucketGroupId === null
+        ? !e.groupId || !knownGroupIds.has(e.groupId)
+        : e.groupId === bucketGroupId,
+    );
+    const scopedSettlements = activeSettlements.filter((s) =>
+      bucketGroupId === null
+        ? !s.groupId || !knownGroupIds.has(s.groupId)
+        : s.groupId === bucketGroupId,
+    );
+    if (scopedExpenses.length === 0 && scopedSettlements.length === 0) return;
+    const plan = computeCircleSimplification({
+      ...state,
+      friends: activeFriends,
+      expenses: scopedExpenses,
+      settlements: scopedSettlements,
+    });
+    for (const e of plan.rawEdges) {
+      if (e.toId === 'me') {
+        rollupPaiseByFriend.set(e.fromId, (rollupPaiseByFriend.get(e.fromId) ?? 0) + toPaise(e.amount));
+      } else if (e.fromId === 'me') {
+        rollupPaiseByFriend.set(e.toId, (rollupPaiseByFriend.get(e.toId) ?? 0) - toPaise(e.amount));
+      }
+    }
+  };
+
+  if (activeGroups.length === 0) {
+    for (const e of circle.rawEdges) {
+      if (e.toId === 'me') {
+        rollupPaiseByFriend.set(e.fromId, (rollupPaiseByFriend.get(e.fromId) ?? 0) + toPaise(e.amount));
+      } else if (e.fromId === 'me') {
+        rollupPaiseByFriend.set(e.toId, (rollupPaiseByFriend.get(e.toId) ?? 0) - toPaise(e.amount));
+      }
+    }
+  } else {
+    for (const g of activeGroups) {
+      accumulateBucket(g.id);
+    }
+    accumulateBucket(null);
+  }
+
+  for (const ledger of friendData.ledgers) {
+    const rollupPaise = rollupPaiseByFriend.get(ledger.friend.id) ?? 0;
+    const globalPaise = toPaise(ledger.netBalance);
+    if (rollupPaise !== globalPaise) {
+      violations.push({
+        code: 'GROUP_ROLLUP_PARITY_MISMATCH',
+        message: `Friend ${ledger.friend.id}: rollup=${rollupPaise}p vs global=${globalPaise}p`,
       });
     }
   }

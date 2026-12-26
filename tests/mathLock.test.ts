@@ -14,6 +14,7 @@ import {
   getMonthlySummary,
 } from '../src/engine/ledger';
 import { assertLedgerInvariants, checkLedgerInvariants } from '../src/engine/mathInvariants';
+import { convertAmountWithFx } from '../src/engine/fxService';
 import { parseImportedJSON } from '../src/engine/storage';
 import type { Expense, ExpenseCategory, TabAppState } from '../src/types/ledger';
 
@@ -324,9 +325,76 @@ describe('Locked Math Engine — Exact Shreyansh & Ayush Repros', () => {
     assertLedgerInvariants(imported!, ['2026-12'], '2026-12-22');
   });
 
-  it('holds ALL 12 math invariants across 600 seeded complex multi-party mutations (fuzz lock)', () => {
-    const rng = createSeededRng(20261222);
+  it('solves exact minimum zero-sum subset partition (Pass 2.5): [-5,-3,-2,+5,+5] -> 3 transfers', () => {
+    const state = createEmptyState();
+    // 5 non-zero participants: A owes 5, B owes 3, C owes 2, D gets 5, E gets 5
+    // Subsets {A, D} -> 1 transfer, {B, C, E} -> 2 transfers = 3 total (not greedy 4!)
+    state.friends.push(
+      { id: 'f_b', name: 'B', colorToken: 'sage', createdAt: '2026-12-01T00:00:00Z' },
+      { id: 'f_c', name: 'C', colorToken: 'cobalt', createdAt: '2026-12-01T00:00:00Z' },
+      { id: 'f_d', name: 'D', colorToken: 'lavender', createdAt: '2026-12-01T00:00:00Z' },
+      { id: 'f_e', name: 'E', colorToken: 'tangerine', createdAt: '2026-12-01T00:00:00Z' },
+    );
+    // Construct debts so A(me)=-5, B=-3, C=-2, D=+5, E=+5 in ONE connected component:
+    state.expenses.push(
+      {
+        id: 'p1',
+        type: 'friend_paid',
+        title: 'Stay',
+        category: 'travel',
+        dateISO: '2026-12-10',
+        totalAmount: 10,
+        myShare: 5,
+        paidByFriendId: 'f_d',
+        splits: [{ friendId: 'f_b', amount: 1 }],
+        createdAt: '2026-12-10T10:00:00Z',
+      },
+      {
+        id: 'p2',
+        type: 'friend_paid',
+        title: 'Food',
+        category: 'food',
+        dateISO: '2026-12-10',
+        totalAmount: 5,
+        myShare: 0,
+        paidByFriendId: 'f_e',
+        splits: [
+          { friendId: 'f_b', amount: 2 },
+          { friendId: 'f_c', amount: 2 },
+          { friendId: 'f_d', amount: 1 },
+        ],
+        createdAt: '2026-12-10T12:00:00Z',
+      },
+    );
+    const plan = computeCircleSimplification(state);
+    expect(plan.transfersAfter).toBe(3);
+    assertLedgerInvariants(state, ['2026-12'], '2026-12-22');
+  });
+
+  it('holds ALL 17 math invariants across 1,500 seeded complex v2 multi-party mutations (fuzz lock)', () => {
+    const rng = createSeededRng(20261226);
     const state: TabAppState = createEmptyState();
+    const groupIds = ['g_goa', 'g_flat'];
+    state.groups = [
+      {
+        id: 'g_goa',
+        name: 'Goa',
+        kind: 'trip',
+        colorToken: 'tangerine',
+        memberIds: ['fr_0', 'fr_1', 'fr_2'],
+        simplifyDebts: true,
+        createdAt: '2026-10-01T00:00:00Z',
+      },
+      {
+        id: 'g_flat',
+        name: 'Flat',
+        kind: 'home',
+        colorToken: 'cobalt',
+        memberIds: ['fr_2', 'fr_3', 'fr_4'],
+        simplifyDebts: true,
+        createdAt: '2026-10-01T00:00:00Z',
+      },
+    ];
     const names = ['Shreyansh', 'Ayush', 'Rahul', 'Aman', 'Dev', 'Karan'];
     const friendIds = names.map((name, idx) => {
       const id = `fr_${idx}`;
@@ -354,14 +422,27 @@ describe('Locked Math Engine — Exact Shreyansh & Ayush Repros', () => {
     };
     const trickyAmounts = [0.01, 0.99, 1, 10, 33.33, 100, 140, 266.67, 500, 999.99, 1234.56];
 
-    for (let step = 0; step < 600; step += 1) {
+    for (let step = 0; step < 1500; step += 1) {
       const op = rng();
       const dateISO = randomDate();
+      const pickGroupId = () => (rng() < 0.4 ? null : pickOne(rng, groupIds));
 
-      if (op < 0.16) {
-        // Solo expense
-        const amt =
-          rng() < 0.35 ? pickOne(rng, trickyAmounts) : roundCurrency(randomInt(rng, 1, 150000) / 100);
+      if (op < 0.14) {
+        // Solo expense (with optional FX snapshot & group)
+        const hasFx = rng() < 0.25;
+        const origUsd = roundCurrency(randomInt(rng, 100, 50000) / 100);
+        const fx = {
+          fromCurrency: 'USD',
+          toCurrency: 'INR',
+          rateMicro: 84_000_000,
+          capturedAt: `${dateISO}T10:00:00Z`,
+          source: 'manual' as const,
+        };
+        const amt = hasFx
+          ? convertAmountWithFx(origUsd, fx)
+          : rng() < 0.35
+            ? pickOne(rng, trickyAmounts)
+            : roundCurrency(randomInt(rng, 1, 150000) / 100);
         state.expenses.push({
           id: `exp_${step}`,
           type: 'solo',
@@ -371,6 +452,37 @@ describe('Locked Math Engine — Exact Shreyansh & Ayush Repros', () => {
           totalAmount: amt,
           myShare: amt,
           splits: [],
+          groupId: pickGroupId(),
+          ...(hasFx
+            ? {
+                originalCurrency: 'USD',
+                originalTotalAmount: origUsd,
+                fxRate: fx,
+              }
+            : {}),
+          createdAt: randomCreatedAt(dateISO),
+        });
+      } else if (op < 0.24) {
+        // Multi-payer expense (2 payers, exact integer minor-unit splits)
+        const picked = [...friendIds].sort(() => rng() - 0.5).slice(0, randomInt(rng, 2, 4));
+        const totalPaise = randomInt(rng, 500, 180000);
+        const p1Paise = randomInt(rng, 100, totalPaise - 100);
+        const p2Paise = totalPaise - p1Paise;
+        const shares = splitEqually(fromPaise(totalPaise), picked.length + 1);
+        state.expenses.push({
+          id: `exp_${step}`,
+          type: 'i_paid',
+          title: `MP ${step}`,
+          category: pickOne(rng, CATEGORIES),
+          dateISO,
+          totalAmount: fromPaise(totalPaise),
+          myShare: shares[0],
+          payers: [
+            { participantId: 'me', amount: fromPaise(p1Paise) },
+            { participantId: picked[0], amount: fromPaise(p2Paise) },
+          ],
+          splits: picked.map((fid, idx) => ({ friendId: fid, amount: shares[idx + 1] })),
+          groupId: pickGroupId(),
           createdAt: randomCreatedAt(dateISO),
         });
       } else if (op < 0.38) {
@@ -504,16 +616,16 @@ describe('Locked Math Engine — Exact Shreyansh & Ayush Repros', () => {
           if (rec) state.settlements.push(rec);
         }
       } else if (op < 0.95 && state.expenses.length > 0) {
-        // Delete or edit an earlier expense (testing post-settlement backdate/shift integrity!)
+        // Soft-delete, restore, or backdate an earlier expense
         const idx = randomInt(rng, 0, state.expenses.length - 1);
-        if (rng() < 0.5) {
+        const exp: Expense = state.expenses[idx];
+        const roll = rng();
+        if (roll < 0.35) {
+          state.expenses[idx] = { ...exp, deletedAt: exp.deletedAt ? null : `${dateISO}T23:59:00Z` };
+        } else if (roll < 0.65) {
           state.expenses.splice(idx, 1);
         } else {
-          const exp: Expense = state.expenses[idx];
-          state.expenses[idx] = {
-            ...exp,
-            dateISO: randomDate(),
-          };
+          state.expenses[idx] = { ...exp, dateISO: randomDate() };
         }
       } else if (state.settlements.length > 0) {
         // Undo/delete a settlement (including linked offsetGroupId groups)
@@ -533,5 +645,5 @@ describe('Locked Math Engine — Exact Shreyansh & Ayush Repros', () => {
         );
       }
     }
-  });
+  }, 45000);
 });

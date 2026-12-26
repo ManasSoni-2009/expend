@@ -2,26 +2,47 @@ import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Calendar,
+  Camera,
   Check,
   CornerDownLeft,
+  Globe,
   Minus,
   Plus,
+  StickyNote,
   TextCursorInput,
   Trash2,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import type {
+  CurrencyCode,
   CurrencySymbol,
   Expense,
   ExpenseCategory,
+  ExpenseGroup,
+  ExpensePayer,
   ExpenseType,
   Friend,
+  FxRateSnapshot,
+  ReceiptAttachment,
+  SplitMode,
+  SplitSpec,
   ThemeMode,
 } from '../types/ledger';
 import { SPRING_EXPRESSIVE, SPRING_SNAPPY } from '../design/motion';
 import { EXPENSE_CATEGORIES, formatRelativeDateLabel, getTodayISO } from '../engine/ledger';
 import { formatCurrency, fromPaise, roundCurrency, splitEqually, toPaise } from '../engine/currency';
+import { searchCurrencies, symbolToIsoCode, getCurrencyMeta } from '../engine/currencies';
+import {
+  buildIdentityFx,
+  convertAmountWithFx,
+  fetchLiveFxRate,
+  formatFxCaption,
+  makeManualFx,
+} from '../engine/fxService';
+import { solveSplit } from '../engine/splitEngine';
+import { compressAndSaveReceiptPhoto } from '../engine/receiptStore';
 import { parseSmartLine } from '../engine/smartParser';
 import { getFriendAvatarStyle, pickNextFriendColorToken } from '../design/tokens';
 import { getCategoryMeta } from './CategoryBadge';
@@ -33,10 +54,14 @@ import { keepInputVisible, useViewportKeyboard } from '../hooks/useViewportKeybo
 interface QuickAddSheetProps {
   open: boolean;
   initialType?: ExpenseType;
+  initialGroupId?: string | null;
   editingExpense: Expense | null;
   friends: Friend[];
+  groups?: ExpenseGroup[];
   lastSettlementByFriendId?: Record<string, string>;
   currency: CurrencySymbol;
+  baseCurrencyCode?: CurrencyCode;
+  savedFxRates?: Record<string, FxRateSnapshot>;
   mode: ThemeMode;
   onClose: () => void;
   onSave: (
@@ -44,6 +69,7 @@ interface QuickAddSheetProps {
     editingExpenseId?: string,
     newFriendsToCreate?: Friend[],
   ) => void;
+  onSaveFxRate?: (fx: FxRateSnapshot) => void;
   onDelete: (expenseId: string) => void;
 }
 
@@ -66,15 +92,21 @@ function getYesterdayISO(): string {
 export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
   open,
   initialType = 'solo',
+  initialGroupId = null,
   editingExpense,
   friends,
+  groups = [],
   lastSettlementByFriendId,
   currency,
+  baseCurrencyCode,
+  savedFxRates,
   mode,
   onClose,
   onSave,
+  onSaveFxRate,
   onDelete,
 }) => {
+  const effectiveBaseCode = (baseCurrencyCode || symbolToIsoCode(currency)).toUpperCase();
   const [smartTypeOpen, setSmartTypeOpen] = useState(false);
   const [smartLine, setSmartLine] = useState('');
   const [expenseType, setExpenseType] = useState<ExpenseType>('solo');
@@ -83,6 +115,22 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
   const [category, setCategory] = useState<ExpenseCategory>('food');
   const [title, setTitle] = useState('');
   const [dateISO, setDateISO] = useState(getTodayISO());
+
+  // v2 progressive-disclosure metadata rail states
+  const [activeRailPanel, setActiveRailPanel] = useState<'none' | 'group' | 'currency' | 'payers' | 'splitmode' | 'note'>('none');
+  const [groupId, setGroupId] = useState<string | null>(null);
+  const [origCurrency, setOrigCurrency] = useState<CurrencyCode>(effectiveBaseCode);
+  const [currencySearch, setCurrencySearch] = useState('');
+  const [activeFx, setActiveFx] = useState<FxRateSnapshot | null>(null);
+  const [manualRateStr, setManualRateStr] = useState('');
+  const [fxLoading, setFxLoading] = useState(false);
+  const [multiPayerEnabled, setMultiPayerEnabled] = useState(false);
+  const [payerAmounts, setPayerAmounts] = useState<Record<string, string>>({});
+  const [advSplitMode, setAdvSplitMode] = useState<SplitMode>('equal');
+  const [advSplitValues, setAdvSplitValues] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState('');
+  const [receiptAttachment, setReceiptAttachment] = useState<ReceiptAttachment | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Friend-paid state
   const [payerFriendId, setPayerFriendId] = useState<string>('');
@@ -109,6 +157,8 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const inlineFriendInputRef = useRef<HTMLInputElement | null>(null);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const lastEditingIdRef = useRef<string | null>(null);
   const { imeOpen } = useViewportKeyboard();
 
   useEffect(() => {
@@ -125,9 +175,20 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
     [friends, stagedFriends],
   );
 
-  // Initialize or reset when opening
+  // Initialize strictly on sheet open transition or switching edited expense ID —
+  // NEVER reset mid-typing when parent arrays (`friends`, `groups`) re-render!
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      lastEditingIdRef.current = null;
+      return;
+    }
+    const nextEditId = editingExpense?.id ?? null;
+    if (wasOpenRef.current && lastEditingIdRef.current === nextEditId) {
+      return;
+    }
+    wasOpenRef.current = true;
+    lastEditingIdRef.current = nextEditId;
 
     setSmartTypeOpen(false);
     setSmartLine('');
@@ -136,10 +197,44 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
     setInlineFriendName('');
     setDateMenuOpen(false);
     setConfirmDelete(false);
+    setActiveRailPanel('none');
+    setCurrencySearch('');
+    setFxLoading(false);
 
     if (editingExpense) {
       setExpenseType(editingExpense.type);
-      setAmountStr(String(editingExpense.totalAmount));
+      setGroupId(editingExpense.groupId ?? null);
+      setNotes(editingExpense.notes ?? '');
+      setReceiptAttachment(editingExpense.receipt ?? null);
+      if (editingExpense.originalCurrency && editingExpense.originalTotalAmount !== undefined) {
+        setOrigCurrency(editingExpense.originalCurrency);
+        setAmountStr(String(editingExpense.originalTotalAmount));
+        setActiveFx(editingExpense.fxRate ?? buildIdentityFx(editingExpense.originalCurrency));
+        setManualRateStr(editingExpense.fxRate ? String(editingExpense.fxRate.rateMicro / 1_000_000) : '');
+      } else {
+        setOrigCurrency(effectiveBaseCode);
+        setAmountStr(String(editingExpense.totalAmount));
+        setActiveFx(null);
+        setManualRateStr('');
+      }
+      if (editingExpense.payers && editingExpense.payers.length > 1) {
+        setMultiPayerEnabled(true);
+        const pMap: Record<string, string> = {};
+        editingExpense.payers.forEach((p) => { pMap[p.participantId] = String(p.amount); });
+        setPayerAmounts(pMap);
+      } else {
+        setMultiPayerEnabled(false);
+        setPayerAmounts({});
+      }
+      if (editingExpense.splitSpec && editingExpense.splitSpec.mode !== 'equal' && editingExpense.splitSpec.mode !== 'exact') {
+        setAdvSplitMode(editingExpense.splitSpec.mode);
+        const sMap: Record<string, string> = {};
+        editingExpense.splitSpec.inputs.forEach((i) => { sMap[i.participantId] = String(i.value); });
+        setAdvSplitValues(sMap);
+      } else {
+        setAdvSplitMode('equal');
+        setAdvSplitValues({});
+      }
       setCategory(editingExpense.category);
       setTitle(editingExpense.title);
       setDateISO(editingExpense.dateISO);
@@ -228,6 +323,16 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
 
     // Fresh quick-add defaults
     setExpenseType(initialType);
+    setGroupId(initialGroupId ?? null);
+    setOrigCurrency(effectiveBaseCode);
+    setActiveFx(null);
+    setManualRateStr('');
+    setMultiPayerEnabled(false);
+    setPayerAmounts({});
+    setAdvSplitMode('equal');
+    setAdvSplitValues({});
+    setNotes('');
+    setReceiptAttachment(null);
     setAmountStr('');
     setCategory('food');
     setTitle('');
@@ -235,19 +340,61 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
     setPayerFriendId(friends[0]?.id ?? '');
     setFriendPaidSplitMode('exact');
     setFriendPaidDivisor(2);
-    setSelectedFriendIds([]);
+    const initialGroup = initialGroupId ? groups.find((g) => g.id === initialGroupId) : null;
+    setSelectedFriendIds(initialGroup ? initialGroup.memberIds : []);
     setIncludeMe(true);
     setSplitMethod('equal');
     setCustomPayerShareStr('');
     setCustomMyShareStr('');
     setCustomFriendStrs({});
     setInlineFriendTarget('split');
-  }, [open, initialType, editingExpense, friends]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingExpense?.id]);
 
-  const numericAmount = useMemo(() => {
+  const rawEnteredAmount = useMemo(() => {
     const val = parseFloat(amountStr);
     return Number.isFinite(val) ? roundCurrency(val) : 0;
   }, [amountStr]);
+
+  const isForeignCurrency = origCurrency !== effectiveBaseCode;
+
+  const numericAmount = useMemo(() => {
+    if (!isForeignCurrency) return rawEnteredAmount;
+    if (!activeFx) return rawEnteredAmount;
+    return convertAmountWithFx(rawEnteredAmount, activeFx);
+  }, [isForeignCurrency, rawEnteredAmount, activeFx]);
+
+  const handleSelectCurrency = async (nextCode: CurrencyCode) => {
+    triggerHaptic('tick');
+    setOrigCurrency(nextCode);
+    if (nextCode === effectiveBaseCode) {
+      setActiveFx(null);
+      setManualRateStr('');
+      setActiveRailPanel('none');
+      return;
+    }
+    setFxLoading(true);
+    const fx = await fetchLiveFxRate(nextCode, effectiveBaseCode, { savedRates: savedFxRates });
+    setFxLoading(false);
+    if (fx) {
+      setActiveFx(fx);
+      setManualRateStr(String(fx.rateMicro / 1_000_000));
+      onSaveFxRate?.(fx);
+    }
+  };
+
+  const handlePhotoPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const saved = await compressAndSaveReceiptPhoto(file);
+    if (saved) {
+      setReceiptAttachment(saved);
+      triggerHaptic('confirm');
+    } else {
+      triggerHaptic('reject');
+    }
+  };
 
   const applySmartLine = (text: string) => {
     setSmartLine(text);
@@ -646,14 +793,84 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
     allAvailableFriends,
   ]);
 
+  const activeGroupsList = useMemo(() => groups.filter((g) => !g.deletedAt && !g.archivedAt), [groups]);
+  const selectedGroupObj = useMemo(
+    () => activeGroupsList.find((g) => g.id === groupId) ?? null,
+    [activeGroupsList, groupId],
+  );
+  const currencyResults = useMemo(() => searchCurrencies(currencySearch).slice(0, 12), [currencySearch]);
+
+  const advParticipantIds = useMemo(() => {
+    if (expenseType === 'solo') return [];
+    if (expenseType === 'friend_paid') {
+      return [payerFriendId, ...(includeMe ? ['me'] : []), ...coFriendIds].filter(Boolean);
+    }
+    return [...(includeMe ? ['me'] : []), ...coFriendIds];
+  }, [expenseType, payerFriendId, includeMe, coFriendIds]);
+
+  const advSplitSolved = useMemo(() => {
+    if (advSplitMode === 'equal' || advSplitMode === 'exact' || advParticipantIds.length === 0) {
+      return null;
+    }
+    const inputs = advParticipantIds.map((pid) => ({
+      participantId: pid,
+      value: parseFloat(advSplitValues[pid] ?? (advSplitMode === 'shares' ? '1' : '0')) || 0,
+    }));
+    return solveSplit(numericAmount, advParticipantIds, advSplitMode, inputs);
+  }, [advSplitMode, advParticipantIds, advSplitValues, numericAmount]);
+
+  const multiPayerCheck = useMemo(() => {
+    if (!multiPayerEnabled || expenseType === 'solo') {
+      return { valid: true, payers: undefined as ExpensePayer[] | undefined, diffPaise: 0 };
+    }
+    const ids = Array.from(new Set(['me', ...(expenseType === 'friend_paid' && payerFriendId ? [payerFriendId] : []), ...coFriendIds]));
+    const payers: ExpensePayer[] = ids
+      .map((pid) => ({
+        participantId: pid,
+        amount: roundCurrency(parseFloat(payerAmounts[pid] ?? '0') || 0),
+      }))
+      .filter((p) => p.amount > 0);
+    const sumPaise = payers.reduce((acc, p) => acc + toPaise(p.amount), 0);
+    const diffPaise = toPaise(numericAmount) - sumPaise;
+    return {
+      valid: payers.length >= 1 && diffPaise === 0,
+      payers,
+      diffPaise,
+    };
+  }, [multiPayerEnabled, expenseType, payerFriendId, coFriendIds, payerAmounts, numericAmount]);
+
   const submitExpense = () => {
-    if (!computedSplits.valid) {
+    const usesAdvSplit = Boolean(advSplitSolved);
+    const isValid = usesAdvSplit
+      ? Boolean(advSplitSolved?.valid && multiPayerCheck.valid && numericAmount > 0 && (!isForeignCurrency || Boolean(activeFx)))
+      : Boolean(computedSplits.valid && multiPayerCheck.valid && (!isForeignCurrency || Boolean(activeFx)));
+    if (!isValid) {
       triggerHaptic('reject');
       return;
     }
 
     const fallbackCategoryLabel = getCategoryMeta(category).label;
     const finalTitle = title.trim() || fallbackCategoryLabel;
+
+    let finalMyShare = computedSplits.myShare;
+    let finalSplits = computedSplits.splits;
+    let splitSpec: SplitSpec | undefined;
+
+    if (advSplitSolved && advSplitMode !== 'equal' && advSplitMode !== 'exact') {
+      finalMyShare = includeMe ? (advSplitSolved.shares.me ?? 0) : 0;
+      finalSplits = coFriendIds.map((fid) => ({
+        friendId: fid,
+        amount: advSplitSolved.shares[fid] ?? 0,
+      }));
+      splitSpec = {
+        mode: advSplitMode,
+        inputs: advParticipantIds.map((pid) => ({
+          participantId: pid,
+          value: parseFloat(advSplitValues[pid] ?? (advSplitMode === 'shares' ? '1' : '0')) || 0,
+        })),
+        excludeMe: !includeMe,
+      };
+    }
 
     onSave(
       {
@@ -662,9 +879,23 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
         category,
         dateISO,
         totalAmount: computedSplits.totalAmount,
-        myShare: computedSplits.myShare,
+        myShare: finalMyShare,
         paidByFriendId: expenseType === 'friend_paid' ? payerFriendId : undefined,
-        splits: computedSplits.splits,
+        splits: finalSplits,
+        groupId: groupId ?? null,
+        ...(multiPayerEnabled && multiPayerCheck.payers && multiPayerCheck.payers.length > 0
+          ? { payers: multiPayerCheck.payers }
+          : {}),
+        ...(splitSpec ? { splitSpec } : {}),
+        ...(isForeignCurrency && activeFx
+          ? {
+              originalCurrency: origCurrency,
+              originalTotalAmount: rawEnteredAmount,
+              fxRate: activeFx,
+            }
+          : {}),
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+        ...(receiptAttachment ? { receipt: receiptAttachment } : {}),
       },
       editingExpense?.id,
       stagedFriends,
@@ -1281,7 +1512,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                     className="flex items-center justify-center gap-[2px] cursor-text will-change-transform"
                   >
                     <span
-                      className={`font-display font-medium opacity-[0.48] text-[var(--md-on-surface)] self-start mt-[0.16em] leading-none ${
+                      className={`font-display font-medium opacity-[0.48] text-[var(--md-on-surface)] self-start mt-[0.16em] leading-none shrink-0 ${
                         amountDigitChars >= 7
                           ? 'text-[22px]'
                           : amountDigitChars >= 5 || imeOpen
@@ -1289,27 +1520,53 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                             : 'text-[31px]'
                       }`}
                     >
-                      {currency}
+                      {getCurrencyMeta(origCurrency).symbol}
                     </span>
-                    <input
-                      ref={amountInputRef}
-                      type="text"
-                      inputMode="decimal"
-                      enterKeyHint="next"
-                      value={amountStr}
-                      onFocus={(e) => keepInputVisible(e.currentTarget)}
-                      onChange={(e) => setAmountStr(sanitizeAmountInput(e.target.value))}
-                      placeholder="0"
-                      aria-label="Expense amount"
-                      style={{
-                        width: `${amountDigitChars + 0.15}ch`,
-                        caretColor: 'var(--md-primary)',
-                      }}
-                      className={`min-w-[1.15ch] max-w-[9ch] bg-transparent text-center font-display font-extrabold leading-none tracking-[-0.04em] tabular-nums text-[var(--md-on-surface)] placeholder:opacity-28 border-0 outline-none ${
-                        imeOpen && amountDigitChars < 5 ? 'text-[46px]' : heroFontClass
-                      }`}
-                    />
+                    {/* Stable mirror-grid wrapper keeps digits centered tightly next to currency symbol with zero caret jumps */}
+                    <div className="inline-grid items-center justify-items-center">
+                      <span
+                        aria-hidden="true"
+                        className={`col-start-1 row-start-1 invisible whitespace-pre px-0.5 font-display font-extrabold leading-none tracking-[-0.04em] tabular-nums min-w-[1.05ch] max-w-[9ch] ${
+                          imeOpen && amountDigitChars < 5 ? 'text-[46px]' : heroFontClass
+                        }`}
+                      >
+                        {amountStr || '0'}
+                      </span>
+                      <input
+                        ref={amountInputRef}
+                        type="text"
+                        size={1}
+                        inputMode="decimal"
+                        enterKeyHint="next"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        value={amountStr}
+                        onFocus={(e) => keepInputVisible(e.currentTarget)}
+                        onChange={(e) => setAmountStr(sanitizeAmountInput(e.target.value))}
+                        placeholder="0"
+                        aria-label="Expense amount"
+                        style={{ caretColor: 'var(--md-primary)' }}
+                        className={`col-start-1 row-start-1 w-full min-w-0 bg-transparent text-center font-display font-extrabold leading-none tracking-[-0.04em] tabular-nums text-[var(--md-on-surface)] placeholder:opacity-28 border-0 outline-none ${
+                          imeOpen && amountDigitChars < 5 ? 'text-[46px]' : heroFontClass
+                        }`}
+                      />
+                    </div>
                   </motion.div>
+
+                  {isForeignCurrency && rawEnteredAmount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveRailPanel('currency')}
+                      className="text-[12px] font-medium text-[var(--md-on-surface-variant)] tabular-nums cursor-pointer"
+                    >
+                      {fxLoading
+                        ? 'Fetching live rate…'
+                        : activeFx
+                          ? `≈ ${formatCurrency(numericAmount, currency)} · ${formatFxCaption(activeFx)}`
+                          : `Tap Currency to set ${origCurrency} → ${effectiveBaseCode} rate`}
+                    </button>
+                  )}
 
                   <div className="flex items-center justify-center gap-2 flex-wrap">
                     {[50, 100, 500].map((inc) => (
@@ -1627,7 +1884,510 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                     );
                   })()}
                 </div>
+
+                {/* Quiet Progressive-Disclosure Metadata Rail (default muted, tints ONLY when customized) */}
+                <div className="-mx-5 px-5 mask-fade-x flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-8 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveRailPanel((p) => (p === 'group' ? 'none' : 'group'))}
+                    className="h-8 px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: selectedGroupObj || activeRailPanel === 'group' ? 'var(--md-primary-container)' : 'var(--md-surface-container-high)',
+                      color: selectedGroupObj || activeRailPanel === 'group' ? 'var(--md-on-primary-container)' : 'var(--md-on-surface-variant)',
+                    }}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{selectedGroupObj ? selectedGroupObj.name : 'Group'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveRailPanel((p) => (p === 'currency' ? 'none' : 'currency'))}
+                    className="h-8 px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: isForeignCurrency || activeRailPanel === 'currency' ? 'var(--md-primary-container)' : 'var(--md-surface-container-high)',
+                      color: isForeignCurrency || activeRailPanel === 'currency' ? 'var(--md-on-primary-container)' : 'var(--md-on-surface-variant)',
+                    }}
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>{origCurrency}</span>
+                  </button>
+
+                  {expenseType !== 'solo' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMultiPayerEnabled(true);
+                          setActiveRailPanel((p) => (p === 'payers' ? 'none' : 'payers'));
+                        }}
+                        className="h-8 px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        style={{
+                          backgroundColor: multiPayerEnabled || activeRailPanel === 'payers' ? 'var(--md-primary-container)' : 'var(--md-surface-container-high)',
+                          color: multiPayerEnabled || activeRailPanel === 'payers' ? 'var(--md-on-primary-container)' : 'var(--md-on-surface-variant)',
+                        }}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{multiPayerEnabled ? 'Multi-payer' : 'Payer'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveRailPanel((p) => (p === 'splitmode' ? 'none' : 'splitmode'))}
+                        className="h-8 px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        style={{
+                          backgroundColor: (advSplitMode !== 'equal' && advSplitMode !== 'exact') || activeRailPanel === 'splitmode' ? 'var(--md-primary-container)' : 'var(--md-surface-container-high)',
+                          color: (advSplitMode !== 'equal' && advSplitMode !== 'exact') || activeRailPanel === 'splitmode' ? 'var(--md-on-primary-container)' : 'var(--md-on-surface-variant)',
+                        }}
+                      >
+                        <span>
+                          {advSplitMode === 'percent' ? '%' : advSplitMode === 'shares' ? 'Shares' : advSplitMode === 'adjustment' ? '+/-' : 'Split mode'}
+                        </span>
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="h-8 px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: receiptAttachment ? 'var(--md-primary-container)' : 'var(--md-surface-container-high)',
+                      color: receiptAttachment ? 'var(--md-on-primary-container)' : 'var(--md-on-surface-variant)',
+                    }}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{receiptAttachment ? 'Photo ✓' : 'Photo'}</span>
+                  </button>
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handlePhotoPicked(e)}
+                    className="sr-only"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveRailPanel((p) => (p === 'note' ? 'none' : 'note'))}
+                    className="h-8 px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: notes.trim() || activeRailPanel === 'note' ? 'var(--md-primary-container)' : 'var(--md-surface-container-high)',
+                      color: notes.trim() || activeRailPanel === 'note' ? 'var(--md-on-primary-container)' : 'var(--md-on-surface-variant)',
+                    }}
+                  >
+                    <StickyNote className="w-3.5 h-3.5" />
+                    <span>Note</span>
+                  </button>
+                </div>
+
+                {/* Expandable Panel for Active Metadata Pill */}
+                <AnimatePresence initial={false}>
+                  {activeRailPanel === 'group' && (
+                    <motion.div
+                      key="rail-group"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={SPRING_SNAPPY}
+                      className="matte-well rounded-[20px] p-3 flex flex-wrap gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGroupId(null);
+                          setActiveRailPanel('none');
+                        }}
+                        className="h-8 px-3 rounded-full text-xs font-semibold cursor-pointer"
+                        style={{
+                          backgroundColor: !groupId ? 'var(--md-primary)' : 'var(--md-surface-container)',
+                          color: !groupId ? 'var(--md-on-primary)' : 'var(--md-on-surface-variant)',
+                        }}
+                      >
+                        Direct
+                      </button>
+                      {activeGroupsList.map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            setGroupId(g.id);
+                            if (expenseType !== 'solo' && coFriendIds.length === 0) {
+                              setSelectedFriendIds(g.memberIds);
+                            }
+                            if (!amountStr && g.defaultCurrency && g.defaultCurrency !== origCurrency) {
+                              setActiveRailPanel('currency');
+                            } else {
+                              setActiveRailPanel('none');
+                            }
+                          }}
+                          className="h-8 px-3 rounded-full text-xs font-semibold cursor-pointer"
+                          style={{
+                            backgroundColor: groupId === g.id ? 'var(--md-primary)' : 'var(--md-surface-container)',
+                            color: groupId === g.id ? 'var(--md-on-primary)' : 'var(--md-on-surface-variant)',
+                          }}
+                        >
+                          {g.name}
+                        </button>
+                      ))}
+                      {selectedGroupObj?.defaultCurrency &&
+                        selectedGroupObj.defaultCurrency !== origCurrency &&
+                        !amountStr && (
+                          <button
+                            type="button"
+                            onClick={() => void handleSelectCurrency(selectedGroupObj.defaultCurrency!)}
+                            className="h-8 px-3 rounded-full text-xs font-semibold cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--md-primary-container)',
+                              color: 'var(--md-on-primary-container)',
+                            }}
+                          >
+                            Switch to {selectedGroupObj.defaultCurrency}
+                          </button>
+                        )}
+                      {activeGroupsList.length === 0 && (
+                        <span className="text-xs text-[var(--md-on-surface-variant)] px-1 py-1">
+                          Create a group under People → Groups first.
+                        </span>
+                      )}
+                    </motion.div>
+                  )}
+
+                  {activeRailPanel === 'currency' && (
+                    <motion.div
+                      key="rail-currency"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={SPRING_SNAPPY}
+                      className="matte-well rounded-[20px] p-3 space-y-2.5"
+                    >
+                      <input
+                        type="text"
+                        value={currencySearch}
+                        onChange={(e) => setCurrencySearch(e.target.value)}
+                        placeholder="Search currency (EUR, THB, JPY, USD…)"
+                        className="w-full min-h-[38px] px-3 rounded-[12px] card-surface text-xs text-[var(--md-on-surface)] border-0 outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        {currencyResults.map((c) => (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() => void handleSelectCurrency(c.code)}
+                            className="h-8 px-2.5 rounded-full text-[11.5px] font-semibold cursor-pointer"
+                            style={{
+                              backgroundColor: origCurrency === c.code ? 'var(--md-primary)' : 'var(--md-surface-container)',
+                              color: origCurrency === c.code ? 'var(--md-on-primary)' : 'var(--md-on-surface-variant)',
+                            }}
+                          >
+                            {c.code} {c.symbol}
+                          </button>
+                        ))}
+                      </div>
+                      {isForeignCurrency && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <span className="text-[11.5px] text-[var(--md-on-surface-variant)] shrink-0">
+                            1 {origCurrency} =
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={manualRateStr}
+                            onChange={(e) => {
+                              const cleaned = sanitizeAmountInput(e.target.value);
+                              setManualRateStr(cleaned);
+                              const num = parseFloat(cleaned);
+                              if (Number.isFinite(num) && num > 0) {
+                                const fx = makeManualFx(origCurrency, effectiveBaseCode, num);
+                                setActiveFx(fx);
+                                onSaveFxRate?.(fx);
+                              }
+                            }}
+                            placeholder="Rate"
+                            className="flex-1 min-w-0 min-h-[34px] px-2.5 rounded-[10px] card-surface text-xs font-bold tabular-nums text-[var(--md-on-surface)] border-0 outline-none"
+                          />
+                          <span className="text-[11.5px] font-semibold text-[var(--md-on-surface-variant)]">
+                            {effectiveBaseCode}
+                          </span>
+                        </div>
+                      )}
+                    </motion.div>
+                  )}
+
+                  {activeRailPanel === 'payers' && expenseType !== 'solo' && (
+                    <motion.div
+                      key="rail-payers"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={SPRING_SNAPPY}
+                      className="matte-well rounded-[20px] p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--md-on-surface)]">
+                          Who paid how much?{isForeignCurrency ? ` (${effectiveBaseCode})` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMultiPayerEnabled(false);
+                            setPayerAmounts({});
+                            setActiveRailPanel('none');
+                          }}
+                          className="text-[11px] font-semibold text-[var(--md-primary)] cursor-pointer"
+                        >
+                          Single payer
+                        </button>
+                      </div>
+                      {Array.from(new Set(['me', ...(expenseType === 'friend_paid' && payerFriendId ? [payerFriendId] : []), ...coFriendIds])).map((pid) => {
+                        const label = pid === 'me' ? 'You' : allAvailableFriends.find((f) => f.id === pid)?.name ?? 'Friend';
+                        return (
+                          <div key={pid} className="flex items-center justify-between gap-2">
+                            <span className="text-xs text-[var(--md-on-surface-variant)]">{label}</span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={payerAmounts[pid] ?? ''}
+                              onChange={(e) =>
+                                setPayerAmounts((prev) => ({ ...prev, [pid]: sanitizeAmountInput(e.target.value) }))
+                              }
+                              placeholder="0"
+                              className="w-24 min-h-[34px] px-2.5 rounded-[10px] card-surface text-right font-display font-bold text-xs tabular-nums text-[var(--md-on-surface)] border-0 outline-none"
+                            />
+                          </div>
+                        );
+                      })}
+                      {/* Animated GPU scaleX zero-sum balance bar */}
+                      {numericAmount > 0 && (() => {
+                        const paidSumPaise = Math.max(0, toPaise(numericAmount) - multiPayerCheck.diffPaise);
+                        const ratio = Math.min(1, paidSumPaise / Math.max(1, toPaise(numericAmount)));
+                        const barColor = multiPayerCheck.diffPaise === 0
+                          ? 'var(--md-collect-fg)'
+                          : multiPayerCheck.diffPaise < 0
+                            ? 'var(--md-owe-fg)'
+                            : 'var(--md-primary)';
+                        return (
+                          <div className="pt-1 space-y-1">
+                            <div className="h-1.5 w-full rounded-full overflow-hidden bg-[var(--md-surface-container)]">
+                              <motion.div
+                                initial={false}
+                                animate={{ scaleX: ratio }}
+                                transition={SPRING_SNAPPY}
+                                style={{ transformOrigin: 'left center', backgroundColor: barColor }}
+                                className="h-full w-full rounded-full"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()}
+                      {multiPayerCheck.diffPaise !== 0 && (
+                        <div className="flex items-center justify-between pt-0.5 text-[11.5px] font-semibold" style={{ color: 'var(--md-owe-fg)' }}>
+                          <span>
+                            {multiPayerCheck.diffPaise > 0
+                              ? `${formatCurrency(fromPaise(multiPayerCheck.diffPaise), currency)} left`
+                              : `Over by ${formatCurrency(fromPaise(Math.abs(multiPayerCheck.diffPaise)), currency)}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ids = Array.from(new Set(['me', ...(expenseType === 'friend_paid' && payerFriendId ? [payerFriendId] : []), ...coFriendIds]));
+                              const target = ids[ids.length - 1];
+                              const next = Math.max(0, toPaise(parseFloat(payerAmounts[target] || '0') || 0) + multiPayerCheck.diffPaise);
+                              setPayerAmounts((prev) => ({ ...prev, [target]: String(fromPaise(next)) }));
+                            }}
+                            className="px-2.5 py-1 rounded-full card-surface text-[var(--md-primary)] cursor-pointer"
+                          >
+                            Auto-balance
+                          </button>
+                        </div>
+                      )}
+                    </motion.div>
+                  )}
+
+                  {activeRailPanel === 'splitmode' && expenseType !== 'solo' && (
+                    <motion.div
+                      key="rail-splitmode"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={SPRING_SNAPPY}
+                      className="matte-well rounded-[20px] p-3 space-y-2.5"
+                    >
+                      <SegmentedPill
+                        size="compact"
+                        layoutId="advSplitMode"
+                        value={advSplitMode}
+                        onChange={(m) => {
+                          setAdvSplitMode(m);
+                          if (m === 'shares') {
+                            const init: Record<string, string> = {};
+                            advParticipantIds.forEach((id) => { init[id] = advSplitValues[id] || '1'; });
+                            setAdvSplitValues(init);
+                          }
+                        }}
+                        options={[
+                          { id: 'equal', label: 'Equal' },
+                          { id: 'percent', label: '%' },
+                          { id: 'shares', label: 'Shares' },
+                          { id: 'adjustment', label: '+/-' },
+                        ]}
+                      />
+                      {(advSplitMode === 'percent' || advSplitMode === 'shares' || advSplitMode === 'adjustment') && (
+                        <div className="space-y-1.5">
+                          {advParticipantIds.map((pid) => {
+                            const label = pid === 'me' ? 'You' : allAvailableFriends.find((f) => f.id === pid)?.name ?? 'Friend';
+                            const preview = advSplitSolved?.shares[pid];
+                            return (
+                              <div key={pid} className="flex items-center justify-between gap-2">
+                                <span className="text-xs text-[var(--md-on-surface-variant)] truncate">
+                                  {label}
+                                  {preview !== undefined ? ` (${formatCurrency(preview, currency)})` : ''}
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={advSplitValues[pid] ?? (advSplitMode === 'shares' ? '1' : '')}
+                                  onChange={(e) =>
+                                    setAdvSplitValues((prev) => ({
+                                      ...prev,
+                                      [pid]: e.target.value.replace(/[^0-9.-]/g, ''),
+                                    }))
+                                  }
+                                  placeholder={advSplitMode === 'percent' ? '0' : advSplitMode === 'shares' ? '1' : '+/-0'}
+                                  className="w-20 min-h-[34px] px-2.5 rounded-[10px] card-surface text-right font-display font-bold text-xs tabular-nums text-[var(--md-on-surface)] border-0 outline-none"
+                                />
+                              </div>
+                            );
+                          })}
+                          {advSplitSolved?.error && (
+                            <p className="text-[11px] font-semibold m-0 pt-0.5" style={{ color: 'var(--md-owe-fg)' }}>
+                              {advSplitSolved.error}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </motion.div>
+                  )}
+
+                  {activeRailPanel === 'note' && (
+                    <motion.div
+                      key="rail-note"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={SPRING_SNAPPY}
+                      className="matte-well rounded-[18px] p-2.5"
+                    >
+                      <textarea
+                        rows={2}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder="Add optional details, booking ref, or context…"
+                        className="w-full bg-transparent text-xs text-[var(--md-on-surface)] placeholder:text-[var(--md-on-surface-variant)] border-0 outline-none resize-none"
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
+
+              {/* 1-Tap Default Ratio Chip + Live "Your burn" Truth Line */}
+              {(() => {
+                const defaultGroupPct =
+                  expenseType !== 'solo' &&
+                  selectedGroupObj?.defaultSplit?.mode === 'percent' &&
+                  selectedGroupObj.defaultSplit.inputs.length > 0
+                    ? selectedGroupObj.defaultSplit.inputs
+                    : null;
+                const singleFriendId =
+                  expenseType === 'i_paid' && coFriendIds.length === 1
+                    ? coFriendIds[0]
+                    : expenseType === 'friend_paid' && coFriendIds.length === 0 && payerFriendId
+                      ? payerFriendId
+                      : null;
+                const singleFriend = singleFriendId
+                  ? allAvailableFriends.find((f) => f.id === singleFriendId)
+                  : null;
+                const defaultOneOnOnePct =
+                  !defaultGroupPct &&
+                  singleFriend &&
+                  typeof singleFriend.defaultSplitRatioWithMe === 'number' &&
+                  singleFriend.defaultSplitRatioWithMe > 0 &&
+                  singleFriend.defaultSplitRatioWithMe < 100
+                    ? singleFriend.defaultSplitRatioWithMe
+                    : null;
+                const hasDefaultChip = Boolean(defaultGroupPct || defaultOneOnOnePct !== null);
+                const myBurnVal =
+                  advSplitSolved && advSplitMode !== 'equal' && advSplitMode !== 'exact'
+                    ? includeMe
+                      ? advSplitSolved.shares.me ?? 0
+                      : 0
+                    : computedSplits.myShare;
+                const myPaidOutOfPocket =
+                  expenseType === 'solo'
+                    ? numericAmount
+                    : multiPayerEnabled
+                      ? roundCurrency(parseFloat(payerAmounts.me ?? '0') || 0)
+                      : expenseType === 'i_paid'
+                        ? numericAmount
+                        : 0;
+                const showTruthLine = numericAmount > 0 && (expenseType !== 'solo' || (isForeignCurrency && Boolean(activeFx)));
+
+                if (!hasDefaultChip && !showTruthLine) return null;
+                return (
+                  <div className="px-5 pt-1.5 flex items-center justify-between gap-2 text-[11.5px] shrink-0">
+                    <div className="min-w-0 truncate text-[var(--md-on-surface-variant)] tabular-nums">
+                      {showTruthLine && (
+                        <>
+                          <span>
+                            Your burn:{' '}
+                            <strong className="text-[var(--md-on-surface)] font-display font-bold">
+                              {formatCurrency(myBurnVal, currency)}
+                            </strong>
+                          </span>
+                          {expenseType !== 'solo' && (
+                            <span> · Out of pocket {formatCurrency(myPaidOutOfPocket, currency)}</span>
+                          )}
+                          {isForeignCurrency && activeFx && (
+                            <span> · {formatFxCaption(activeFx)}</span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    {hasDefaultChip && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tick');
+                          setAdvSplitMode('percent');
+                          if (defaultGroupPct) {
+                            const nextMap: Record<string, string> = {};
+                            defaultGroupPct.forEach((inp) => {
+                              nextMap[inp.participantId] = String(inp.value);
+                            });
+                            setAdvSplitValues(nextMap);
+                          } else if (defaultOneOnOnePct !== null && singleFriend) {
+                            setAdvSplitValues({
+                              me: String(defaultOneOnOnePct),
+                              [singleFriend.id]: String(Math.max(0, 100 - defaultOneOnOnePct)),
+                            });
+                          }
+                          setActiveRailPanel('splitmode');
+                        }}
+                        className="h-7 px-2.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--md-primary-container)',
+                          color: 'var(--md-on-primary-container)',
+                        }}
+                      >
+                        {defaultGroupPct
+                          ? 'Apply default ratio'
+                          : `Use ${defaultOneOnOnePct}/${100 - (defaultOneOnOnePct ?? 50)}%`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Flat Solid 54px Primary Save CTA */}
               <div
@@ -1668,18 +2428,20 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = memo(({
                 type="submit"
                 whileTap={{ scale: 0.96, borderRadius: '18px' }}
                 transition={SPRING_SNAPPY}
-                disabled={!computedSplits.valid}
+                disabled={!(advSplitSolved ? advSplitSolved.valid && numericAmount > 0 : computedSplits.valid) || !multiPayerCheck.valid}
                 className="flex-1 h-[54px] px-5 rounded-full font-display font-bold text-[15.5px] flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 style={{
-                  backgroundColor: computedSplits.valid
-                    ? 'var(--md-primary)'
-                    : 'var(--md-surface-container-high)',
-                  color: computedSplits.valid
-                    ? 'var(--md-on-primary)'
-                    : 'var(--md-on-surface-variant)',
+                  backgroundColor:
+                    (advSplitSolved ? advSplitSolved.valid && numericAmount > 0 : computedSplits.valid) && multiPayerCheck.valid
+                      ? 'var(--md-primary)'
+                      : 'var(--md-surface-container-high)',
+                  color:
+                    (advSplitSolved ? advSplitSolved.valid && numericAmount > 0 : computedSplits.valid) && multiPayerCheck.valid
+                      ? 'var(--md-on-primary)'
+                      : 'var(--md-on-surface-variant)',
                 }}
               >
-                {computedSplits.valid && <Check className="w-4 h-4" strokeWidth={2.7} />}
+                {(advSplitSolved ? advSplitSolved.valid && numericAmount > 0 : computedSplits.valid) && multiPayerCheck.valid && <Check className="w-4 h-4" strokeWidth={2.7} />}
                 <span className="truncate">{saveLabel}</span>
               </motion.button>
             </div>

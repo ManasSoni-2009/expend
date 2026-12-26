@@ -1,13 +1,17 @@
-import type { TabAppState } from '../types/ledger';
+import type { Expense, Settlement, TabAppState } from '../types/ledger';
 import { createEmptyState } from './defaults';
-import { formatCurrency, roundCurrency } from './currency';
+import { formatCurrency } from './currency';
+import { CURRENT_SCHEMA_VERSION, migrateStateV1ToV2 } from './migrations';
+import { getActiveExpenses, getActiveFriends, getActiveSettlements } from './auditTrail';
 
-const STORAGE_KEY = 'expend_ledger_state_v1';
+const STORAGE_KEY_V2 = 'expend_ledger_state_v2';
+const STORAGE_KEY_V1 = 'expend_ledger_state_v1';
 const LEGACY_STORAGE_KEY = 'tab_ledger_state_v1';
 const DB_NAME = 'expend_ledger_db';
 const LEGACY_DB_NAME = 'tab_ledger_db';
 const STORE_NAME = 'kv';
-const IDB_KEY = 'state';
+const IDB_KEY_V2 = 'state_v2';
+const IDB_KEY_V1 = 'state';
 
 function isValidState(candidate: unknown): candidate is TabAppState {
   if (!candidate || typeof candidate !== 'object') return false;
@@ -21,68 +25,32 @@ function isValidState(candidate: unknown): candidate is TabAppState {
   );
 }
 
-function safeNonNegativeAmount(value: unknown): number {
-  const n = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(n) && n > 0 ? roundCurrency(n) : 0;
-}
-
-function normalizeLoadedState(raw: TabAppState): TabAppState {
-  const friends = raw.friends
-    .filter((f) => f && typeof f.id === 'string' && typeof f.name === 'string')
-    .map((f) => ({
-      ...f,
-      name: f.name.trim() || 'Friend',
-      createdAt: typeof f.createdAt === 'string' ? f.createdAt : new Date().toISOString(),
-    }));
-
-  const expenses = raw.expenses
-    .filter((e) => e && typeof e.id === 'string' && typeof e.dateISO === 'string')
-    .map((e) => ({
-      ...e,
-      totalAmount: safeNonNegativeAmount(e.totalAmount),
-      myShare: safeNonNegativeAmount(e.myShare),
-      splits: Array.isArray(e.splits)
-        ? e.splits
-            .filter((s) => s && typeof s.friendId === 'string')
-            .map((s) => ({
-              friendId: s.friendId,
-              amount: safeNonNegativeAmount(s.amount),
-            }))
-        : [],
-      createdAt: typeof e.createdAt === 'string' ? e.createdAt : new Date().toISOString(),
-    }));
-
-  const settlements = raw.settlements
-    .filter((s) => s && typeof s.id === 'string' && typeof s.friendId === 'string' && typeof s.dateISO === 'string')
-    .map((s) => ({
-      ...s,
-      amount: safeNonNegativeAmount(s.amount),
-      createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
-    }));
-
-  return {
-    ...raw,
-    friends,
-    expenses,
-    settlements,
-  };
-}
-
 export function loadInitialStateSync(): TabAppState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
+    const rawV2 = window.localStorage.getItem(STORAGE_KEY_V2);
+    if (rawV2) {
+      const parsed: unknown = JSON.parse(rawV2);
       if (isValidState(parsed)) {
-        return normalizeLoadedState(parsed);
+        return migrateStateV1ToV2(parsed);
+      }
+    }
+    const rawV1 = window.localStorage.getItem(STORAGE_KEY_V1);
+    if (rawV1) {
+      const parsed: unknown = JSON.parse(rawV1);
+      if (isValidState(parsed)) {
+        const migrated = migrateStateV1ToV2(parsed);
+        // Preserve raw v1 key untouched as an immutable rollback backup.
+        window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(migrated));
+        return migrated;
       }
     }
     const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const parsed: unknown = JSON.parse(legacyRaw);
       if (isValidState(parsed)) {
-        window.localStorage.setItem(STORAGE_KEY, legacyRaw);
-        return normalizeLoadedState(parsed);
+        const migrated = migrateStateV1ToV2(parsed);
+        window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(migrated));
+        return migrated;
       }
     }
   } catch {
@@ -113,18 +81,19 @@ function openIDB(dbName = DB_NAME): Promise<IDBDatabase | null> {
   });
 }
 
-async function readStateFromIDB(dbName: string): Promise<TabAppState | null> {
+async function readStateFromIDB(dbName: string, key: string): Promise<TabAppState | null> {
   const db = await openIDB(dbName);
   if (!db) return null;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
-      const getReq = store.get(IDB_KEY);
+      const getReq = store.get(key);
       getReq.onsuccess = () => {
         const val = getReq.result;
         db.close();
-        if (isValidState(val)) resolve(val);
+        // Always normalize + migrate on IDB hydration (fixes v1.1.9 raw return bug)
+        if (isValidState(val)) resolve(migrateStateV1ToV2(val));
         else resolve(null);
       };
       getReq.onerror = () => {
@@ -139,9 +108,11 @@ async function readStateFromIDB(dbName: string): Promise<TabAppState | null> {
 }
 
 export async function hydrateFromIndexedDB(): Promise<TabAppState | null> {
-  const current = await readStateFromIDB(DB_NAME);
-  if (current) return current;
-  return readStateFromIDB(LEGACY_DB_NAME);
+  const v2 = await readStateFromIDB(DB_NAME, IDB_KEY_V2);
+  if (v2) return v2;
+  const v1 = await readStateFromIDB(DB_NAME, IDB_KEY_V1);
+  if (v1) return v1;
+  return readStateFromIDB(LEGACY_DB_NAME, IDB_KEY_V1);
 }
 
 let pendingPersistTimer: number | null = null;
@@ -150,7 +121,7 @@ let persistLifecycleRegistered = false;
 
 export function persistState(state: TabAppState): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(state));
   } catch {
     // Ignore storage quota errors gracefully
   }
@@ -159,7 +130,7 @@ export function persistState(state: TabAppState): void {
     if (!db) return;
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(state, IDB_KEY);
+      tx.objectStore(STORE_NAME).put(state, IDB_KEY_V2);
       tx.oncomplete = () => db.close();
       tx.onerror = () => db.close();
     } catch {
@@ -207,7 +178,7 @@ export function exportStateAsJSON(state: TabAppState): string {
   return JSON.stringify(
     {
       app: 'expend',
-      schemaVersion: 1,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
       state,
     },
@@ -219,14 +190,14 @@ export function exportStateAsJSON(state: TabAppState): string {
 export function parseImportedJSON(raw: string): TabAppState | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (isValidState(parsed)) return normalizeLoadedState(parsed);
+    if (isValidState(parsed)) return migrateStateV1ToV2(parsed);
     if (
       parsed &&
       typeof parsed === 'object' &&
       'state' in parsed &&
       isValidState((parsed as { state: unknown }).state)
     ) {
-      return normalizeLoadedState((parsed as { state: TabAppState }).state);
+      return migrateStateV1ToV2((parsed as { state: TabAppState }).state);
     }
     return null;
   } catch {
@@ -234,17 +205,44 @@ export function parseImportedJSON(raw: string): TabAppState | null {
   }
 }
 
-export function exportExpensesAsCSV(state: TabAppState): string {
+function buildCsvFromRecords(
+  state: TabAppState,
+  expenses: Expense[],
+  settlements: Settlement[],
+): string {
   const friendMap = new Map(state.friends.map((f) => [f.id, f.name]));
-  const escapeCSV = (val: string) => `"${val.replace(/"/g, '""')}"`;
+  const groupMap = new Map((state.groups ?? []).map((g) => [g.id, g.name]));
+  const escapeCSV = (val: string) => {
+    const safe = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
 
   const rows: string[] = [
-    ['Date', 'Kind', 'Type', 'Title', 'Category', 'Total Bill', 'My Share', 'Details'].join(','),
+    [
+      'Date',
+      'Kind',
+      'Type',
+      'Title',
+      'Category',
+      'Group',
+      'Total Bill',
+      'My Share',
+      'Original Currency',
+      'Original Amount',
+      'Details',
+    ].join(','),
   ];
 
-  for (const exp of state.expenses) {
+  for (const exp of expenses) {
     let details = 'Solo';
-    if (exp.type === 'friend_paid') {
+    if (exp.payers && exp.payers.length > 1) {
+      const payersText = exp.payers
+        .map((p) =>
+          `${p.participantId === 'me' ? 'You' : friendMap.get(p.participantId) ?? 'Friend'}: ${formatCurrency(p.amount, state.settings.currency)}`,
+        )
+        .join(' + ');
+      details = `Multi-payer (${payersText})`;
+    } else if (exp.type === 'friend_paid') {
       const payer = exp.paidByFriendId ? friendMap.get(exp.paidByFriendId) ?? 'Friend' : 'Friend';
       if (exp.splits.length > 0) {
         const others = exp.splits
@@ -259,9 +257,13 @@ export function exportExpensesAsCSV(state: TabAppState): string {
       }
     } else if (exp.type === 'i_paid') {
       details = exp.splits
-        .map((s) => `${friendMap.get(s.friendId) ?? 'Friend'}: ${formatCurrency(s.amount, state.settings.currency)}`)
+        .map(
+          (s) =>
+            `${friendMap.get(s.friendId) ?? 'Friend'}: ${formatCurrency(s.amount, state.settings.currency)}`,
+        )
         .join(' | ');
     }
+    const groupName = exp.groupId ? groupMap.get(exp.groupId) ?? '' : '';
     rows.push(
       [
         exp.dateISO,
@@ -269,14 +271,17 @@ export function exportExpensesAsCSV(state: TabAppState): string {
         exp.type,
         escapeCSV(exp.title),
         exp.category,
+        escapeCSV(groupName),
         String(exp.totalAmount),
         String(exp.myShare),
+        exp.originalCurrency ?? '',
+        exp.originalTotalAmount !== undefined ? String(exp.originalTotalAmount) : '',
         escapeCSV(details),
       ].join(','),
     );
   }
 
-  for (const stl of state.settlements) {
+  for (const stl of settlements) {
     const name = friendMap.get(stl.friendId) ?? 'Friend';
     const toName = stl.toFriendId ? friendMap.get(stl.toFriendId) ?? 'Friend' : 'Friend';
     const defaultTitle =
@@ -287,6 +292,7 @@ export function exportExpensesAsCSV(state: TabAppState): string {
         : stl.direction === 'friend_paid_me'
           ? `${name} paid you`
           : `${name} paid ${toName}`;
+    const groupName = stl.groupId ? groupMap.get(stl.groupId) ?? '' : '';
     rows.push(
       [
         stl.dateISO,
@@ -294,12 +300,44 @@ export function exportExpensesAsCSV(state: TabAppState): string {
         stl.direction,
         escapeCSV(stl.note || defaultTitle),
         'settlement',
+        escapeCSV(groupName),
         String(stl.amount),
         '0',
+        '',
+        '',
         escapeCSV(detailText),
       ].join(','),
     );
   }
 
   return rows.join('\n');
+}
+
+export function exportExpensesAsCSV(state: TabAppState): string {
+  return buildCsvFromRecords(state, getActiveExpenses(state), getActiveSettlements(state));
+}
+
+export function exportGroupAsCSV(state: TabAppState, groupId: string): string {
+  return buildCsvFromRecords(
+    state,
+    getActiveExpenses(state).filter((e) => e.groupId === groupId),
+    getActiveSettlements(state).filter((s) => s.groupId === groupId),
+  );
+}
+
+export function exportFriendAsCSV(state: TabAppState, friendId: string): string {
+  const expenses = getActiveExpenses(state).filter(
+    (e) =>
+      e.paidByFriendId === friendId ||
+      e.splits.some((s) => s.friendId === friendId) ||
+      (e.payers?.some((p) => p.participantId === friendId) ?? false),
+  );
+  const settlements = getActiveSettlements(state).filter(
+    (s) => s.friendId === friendId || s.toFriendId === friendId,
+  );
+  return buildCsvFromRecords(
+    { ...state, friends: getActiveFriends(state) },
+    expenses,
+    settlements,
+  );
 }
