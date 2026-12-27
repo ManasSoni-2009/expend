@@ -1,0 +1,11 @@
+Expend tracks your real personal monthly spend alongside friend IOUs and group trips — with zero double-counting when tabs settle, zero ads, and zero paywalls.
+
+KEY FEATURES
+• Honest Personal Ledger + Friend Tabs: Log solo expenses, bills you paid, or bills a friend paid. Only your share enters your monthly spend; settlements never double-count.
+• Multi-Payer & 5 Split Modes: Split by Equal, Exact, Percentage, Shares, or +/- Adjustments in exact integer minor units.
+• 100+ Currencies & Travel FX: Record foreign receipts with locked live exchange rates (0/2/3-decimal aware).
+• Groups & Cross-Group Rollups: Organize Trip, Home, Couple, and Event spaces with per-group Simplify debts, default % ratios, archive lifecycle, and CSV export.
+• 1-Tap UPI & Visual Receipts: Add optional UPI IDs to embed scannable QR codes on high-DPI PNG breakdown cards, pay via installed UPI apps with return-to-settle confirmation, and share zero-server read-only receipt links.
+• Opt-In Free Live Shared Groups: Sync any group in real time across devices on Firebase Spark ($0/mo) with revocable invite links, comments, mismatch flags, immutable edit history, and offline outbox queuing.
+• Local-First & Private: Works completely offline with no account required (dual localStorage + IndexedDB), 30-day Trash recovery, JSON/CSV backup, and optional Google Drive appDataFolder backup.
+• Material 3 Expressive UI: 6 adaptive palettes in Dark, Light, or Auto mode, interactive 5-slide onboarding, all-time search, multi-facet filters, and responsive desktop web PWA.

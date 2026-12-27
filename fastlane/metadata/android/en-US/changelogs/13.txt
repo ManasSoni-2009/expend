@@ -1,0 +1,5 @@
+- Fixed live group invite links dropped on Android cold start before React mounted.
+- Preserved pending group invites across Google Sign-In redirects on Android and Web PWA.
+- Added an explicit "Sign in required" prompt and actionable inline error messages on failed joins.
+- Automatically switches People → Groups after joining or creating a group, with immediate persistence flush.
+- Hardened invite landing page (j.html) URL decoding for group names containing "%".
