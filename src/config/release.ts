@@ -13,13 +13,19 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '2.2.2',
-  versionCode: 16,
+  version: '2.2.3',
+  versionCode: 17,
   githubRepo: 'ManasSoni-2009/expend',
   supportEmail: 'manassoni009@gmail.com',
 } as const;
 
-export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.2.2
+export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.2.3
+- **Redesigned Lucent (\`Lucent\`):** Rebuilt around true translucent frosted acrylic depth — real translucent Lucent navbar and scrolled header (no opaque bottom scrim), smoked/chalk acrylic hero widget and rows with subtle etched hairlines, lighter crisp circular \`Doto\` LED dots (\`'wght' 600, 'ROND' 100\`), uppercase \`Space Mono\` metadata, sharp inverted monochrome controls, and restrained \`#D71921\` micro-signals.
+- **Butter-Smooth Zero-Jitter Launch Reveal:** Moved cold-launch reveal entirely to GPU CSS compositor \`@keyframes\` (\`transform\` + \`opacity\` only, zero blur overlays, zero root-shell scaling jitter during launch).
+- **Restored Spring Page Transitions & Subtle Layer Blur:** Restored the snappy interruptible spring cross-slide transitions (\`mode="popLayout"\`) across tabs and rows, and brought back a refined, subtler \`blur(3px)\` depth scrim on the topmost modal window (\`MotionSheet\`).
+- **iOS 27 Glass (\`Liquid\`) Preserved:** Left completely untouched with its real optical SVG refraction navbar, flat Apple HIG cards, and circular action button.
+
+### Highlights from Expend v2.2.2
 - **True Translucent Optical Liquid Glass Navbar (\`Liquid\`):** Removed the opaque bottom fade wall sitting behind the floating dock so scrolling cards, icons, and colors visibly flow, blur, and refract right underneath through a real SVG optical displacement lens (\`feDisplacementMap\` + dual specular rim + \`blur(18px) saturate(210%)\`), with translucent scrolled headers and polished HIG spacing.
 - **Refined Lucent (\`Lucent\`):** Upgraded \`Doto\` to the variable font with circular LED dots (\`'ROND' 100\`), paired with crisp uppercase technical micro-labels and surgical \`#D71921\` micro-accents (live dot beside **This month**, spend-bar endpoint pip, and subtle active-tab indicator dot) — still zero dot wallpaper, zero wireframe border spam, and monochrome inverted controls.
 - **Integrated 120fps Launch Reveal:** Replaced the low-resolution WebGL2 curtain with an infinite-resolution crisp SVG emblem reveal inside a real frosted glass squircle (\`~0.68s\`) that settles the live Pulse screen smoothly underneath (\`scale 0.968 → 1.0\`) with pure \`#000000\` cold-launch matching.

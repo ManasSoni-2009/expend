@@ -141,7 +141,9 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
         className="fixed inset-0"
         style={{
           pointerEvents: isTop ? 'auto' : 'none',
-          backgroundColor: depthFromTop === 0 ? 'rgba(0, 0, 0, 0.46)' : 'rgba(0, 0, 0, 0.28)',
+          backgroundColor: depthFromTop === 0 ? 'rgba(0, 0, 0, 0.36)' : 'rgba(0, 0, 0, 0.20)',
+          WebkitBackdropFilter: depthFromTop === 0 ? 'blur(3px)' : 'none',
+          backdropFilter: depthFromTop === 0 ? 'blur(3px)' : 'none',
         }}
       />
 

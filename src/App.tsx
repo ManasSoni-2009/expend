@@ -982,14 +982,14 @@ export function App() {
           </div>
         </aside>
 
-        {/* Native iOS / Android 16 Pure-GPU Scale-Back Presentation Wrapper (no borderRadius paint thrash) */}
+        {/* Native iOS / Android 16 Scale-Back Presentation Wrapper (stays still during cold launch) */}
         <motion.div
           animate={{
-            scale: anySheetOpen ? 0.962 : launchRevealOpen && !pendingInvite ? 0.968 : 1,
-            opacity: anySheetOpen ? 0.94 : 1,
+            scale: anySheetOpen ? 0.955 : 1,
+            borderRadius: anySheetOpen ? 28 : 0,
           }}
           transition={SPRING_SHEET}
-          style={{ transformOrigin: 'center 20%', willChange: 'transform, opacity' }}
+          style={{ transformOrigin: 'center 18%', willChange: 'transform' }}
           className="relative z-10 w-full max-w-[430px] min-[900px]:max-w-[740px] min-h-[100dvh] flex flex-col bg-[var(--md-surface)] overflow-x-clip"
         >
           <TopBar
@@ -1005,7 +1005,7 @@ export function App() {
           />
 
           <main className="relative z-10 flex-1 overflow-x-clip app-scroll">
-            <AnimatePresence mode="wait" custom={tabDirection} initial={false}>
+            <AnimatePresence mode="popLayout" custom={tabDirection} initial={false}>
               {activeTab === 'home' && (
                 <motion.div
                   key="tab-home"

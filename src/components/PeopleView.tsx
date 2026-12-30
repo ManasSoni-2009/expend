@@ -316,7 +316,7 @@ export const PeopleView: React.FC<PeopleViewProps> = memo(({
               </div>
 
               <div className="flex flex-col gap-[3px]">
-                <AnimatePresence initial={false}>
+                <AnimatePresence mode="popLayout">
                   {activeLedgers.map((ledger, idx) => {
                     const avatarStyle = getFriendAvatarStyle(ledger.friend.colorToken, mode);
                     const initial = ledger.friend.name.charAt(0).toUpperCase();

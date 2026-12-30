@@ -340,7 +340,7 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
             />
 
             <div className="flex flex-col gap-[3px]">
-              <AnimatePresence initial={false}>
+              <AnimatePresence mode="popLayout">
                 {effectiveList.length > 0 ? (
                   effectiveList.map((ledger, idx) => {
                     const isToPay = ledger.netBalance < 0;

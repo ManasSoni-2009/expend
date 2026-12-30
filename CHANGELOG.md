@@ -2,6 +2,16 @@
 
 All notable releases for **expend** are documented here.
 
+## [v2.2.3] — 2026-12-30
+
+### Nothing OS 5 Lucent Redesign, Compositor Launch Reveal, Spring Transitions & Subtle Layer Blur
+- **Complete `nothing-lucent` (`Lucent`) Redesign (`tokens.ts`, `index.css`, `TopBar.tsx`):** Added true translucent frosted acrylic Lucent glass to the floating navbar (hiding `.dock-bottom-scrim` so scrolling rows diffuse underneath), translucent scrolled header, smoked/chalk acrylic hero widget (`28px` squircle + etched hairline + inner catch-light), crisp semi-translucent list cards (`24px`), lighter round LED `Doto Variable` hero digits (`'wght' 600, 'ROND' 100`), uppercase `Space Mono` technical micro-labels, sharp monochrome inverted controls, and surgical `#D71921` micro-signals.
+- **Zero-Jitter Compositor Launch Reveal (`GlassRevealSplash.tsx`, `index.css`):** Replaced Framer/blur/root-scaling launch animations with pure GPU CSS `@keyframes` (`transform` + `opacity` only on a solid theme-matched stage, zero `backdrop-filter` or `pathLength` recalculation) running smoothly on the RenderThread (`~0.62s`).
+- **Restored `v2.2.1` Spring Page Transitions (`motion.ts`, `App.tsx`, `HomeView.tsx`, `PeopleView.tsx`):** Restored interruptible spring `TAB_GLIDE_TRANSITION` (`stiffness: 460, damping: 38, mass: 0.78`) and `mode="popLayout"` across tabs and inner row lists, plus smooth sheet scale-back (`0.955`, `borderRadius: 28`).
+- **Improved Subtle Layered-Window Blur (`MotionSheet.tsx`):** Restored softer `blur(3px)` with a lighter `rgba(0, 0, 0, 0.36)` scrim on `depthFromTop === 0` only (zero double-blur on stacked child windows).
+- **iOS 27 Glass (`Liquid`) Untouched:** Zero changes to `ios-liquid` optical SVG refraction, flat Apple HIG cards, or circular `+` button.
+- Bumped release version to `v2.2.3` (`versionCode = 17`).
+
 ## [v2.2.2] — 2026-12-30
 
 ### Optical Liquid Glass Navbar, Round-Dot Doto & Red Micro-Accents, Integrated Launch Reveal & 120Hz Motion
