@@ -8,8 +8,7 @@
 @import "@fontsource/inter/500.css";
 @import "@fontsource/inter/600.css";
 @import "@fontsource/inter/700.css";
-@import "@fontsource/doto/latin-700.css";
-@import "@fontsource/doto/latin-800.css";
+@import "@fontsource-variable/doto/full.css";
 @import "@fontsource/space-grotesk/latin-400.css";
 @import "@fontsource/space-grotesk/latin-500.css";
 @import "@fontsource/space-grotesk/latin-600.css";
@@ -309,13 +308,42 @@
   }
 }
 
-.splash-css-glass-tile {
-  width: 176px;
-  height: 176px;
-  border-radius: 40px;
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
-  animation: splashSquircleIn 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+/* Integrated launch reveal sheen sweep (GPU transform only) */
+@keyframes launchGlassSheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateX(180%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.launch-sheen-band {
+  animation: launchGlassSheen 520ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+@keyframes lucentPulseDot {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  45% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.lucent-launch-dot {
+  animation: lucentPulseDot 360ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
 }
 
 /* =====================================================================
@@ -357,41 +385,63 @@
   box-shadow: none;
 }
 
+:root[data-theme="ios-liquid"] .dock-bottom-scrim {
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 :root[data-theme="ios-liquid"] .glass-navbar {
-  border: 0.5px solid rgba(255, 255, 255, 0.22) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.30) !important;
   box-shadow:
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.32),
-    0 8px 28px rgba(0, 0, 0, 0.32) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.14),
+    0 12px 34px rgba(0, 0, 0, 0.36) !important;
 }
 
 :root[data-theme="ios-liquid"] .glass-navbar-tint {
-  background-color: rgba(34, 34, 36, 0.62) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
-  backdrop-filter: blur(26px) saturate(180%) !important;
+  background-color: rgba(28, 28, 32, 0.38) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(210%) brightness(1.08) !important;
+  backdrop-filter: blur(18px) saturate(210%) brightness(1.08) !important;
+}
+
+@supports (backdrop-filter: url(#ios-liquid-refract) blur(10px)) {
+  :root[data-theme="ios-liquid"] .glass-navbar-tint {
+    backdrop-filter: url(#ios-liquid-refract) blur(12px) saturate(220%) brightness(1.10) !important;
+  }
 }
 
 :root[data-theme="ios-liquid"].light .glass-navbar {
-  border: 0.5px solid rgba(255, 255, 255, 0.85) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.92) !important;
   box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.07),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 6px 24px rgba(0, 0, 0, 0.10) !important;
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -0.5px 0 rgba(0, 0, 0, 0.05),
+    0 10px 30px rgba(0, 0, 0, 0.13) !important;
 }
 
 :root[data-theme="ios-liquid"].light .glass-navbar-tint {
-  background-color: rgba(248, 248, 250, 0.68) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
-  backdrop-filter: blur(26px) saturate(180%) !important;
+  background-color: rgba(255, 255, 255, 0.42) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(210%) brightness(1.04) !important;
+  backdrop-filter: blur(18px) saturate(210%) brightness(1.04) !important;
+}
+
+@supports (backdrop-filter: url(#ios-liquid-refract) blur(10px)) {
+  :root[data-theme="ios-liquid"].light .glass-navbar-tint {
+    backdrop-filter: url(#ios-liquid-refract) blur(12px) saturate(220%) brightness(1.05) !important;
+  }
 }
 
 :root[data-theme="ios-liquid"] .dock-active-pill {
-  background-color: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
+  background-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.28),
+    0 2px 8px rgba(0, 0, 0, 0.16);
 }
 
 :root[data-theme="ios-liquid"].light .dock-active-pill {
-  background-color: rgba(0, 0, 0, 0.06);
-  box-shadow: none;
+  background-color: rgba(0, 0, 0, 0.065);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.72);
 }
 
 :root[data-theme="ios-liquid"] .sheet-surface {
@@ -505,10 +555,73 @@
 }
 
 :root[data-theme="nothing-lucent"] .hero-matte-card h1 > .inline-flex > span:last-child {
-  font-family: 'Doto', 'Space Mono', monospace;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  font-size: 0.96em;
+  font-family: 'Doto Variable', 'Doto', 'Space Mono', monospace;
+  font-variation-settings: 'wght' 680, 'ROND' 100;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  font-size: 0.98em;
+}
+
+/* Restrained Nothing OS 5 micro-accents (#D71921 live pip, technical uppercase metadata) */
+:root[data-theme="nothing-lucent"] .lucent-live-label {
+  font-family: 'Space Mono', ui-monospace, monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  opacity: 0.72;
+}
+
+:root[data-theme="nothing-lucent"] .lucent-live-label::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: #D71921;
+  flex-shrink: 0;
+}
+
+:root[data-theme="nothing-lucent"] .lucent-meta {
+  font-family: 'Space Mono', ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+
+:root[data-theme="nothing-lucent"] .lucent-progress-track {
+  height: 3px;
+  overflow: visible;
+  background-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+:root[data-theme="nothing-lucent"].light .lucent-progress-track {
+  background-color: rgba(0, 0, 0, 0.12) !important;
+}
+
+.lucent-progress-pip {
+  display: none;
+}
+
+:root[data-theme="nothing-lucent"] .lucent-progress-pip {
+  display: block;
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  transform: translate(-50%, -50%);
+  background-color: #D71921;
+  pointer-events: none;
+}
+
+:root[data-theme="nothing-lucent"] .dock-tab-btn[aria-current="page"]::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  transform: translateX(-50%);
+  background-color: #D71921;
 }
 
 :root[data-theme="nothing-lucent"] .hero-matte-card {

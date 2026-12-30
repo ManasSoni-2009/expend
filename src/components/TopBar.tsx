@@ -63,11 +63,11 @@ export const TopBar: React.FC<TopBarProps> = memo(({
         paddingTop: 'max(0.75rem, var(--safe-top))',
         backgroundColor: scrolled
           ? themeId === 'ios-liquid'
-            ? 'color-mix(in srgb, var(--md-surface) 74%, transparent)'
+            ? 'color-mix(in srgb, var(--md-surface) 56%, transparent)'
             : 'var(--md-surface)'
           : 'transparent',
-        backdropFilter: scrolled && themeId === 'ios-liquid' ? 'blur(26px) saturate(185%)' : undefined,
-        WebkitBackdropFilter: scrolled && themeId === 'ios-liquid' ? 'blur(26px) saturate(185%)' : undefined,
+        WebkitBackdropFilter: scrolled && themeId === 'ios-liquid' ? 'blur(22px) saturate(200%)' : undefined,
+        backdropFilter: scrolled && themeId === 'ios-liquid' ? 'blur(22px) saturate(200%)' : undefined,
         borderBottom: scrolled
           ? themeId === 'nothing-lucent'
             ? '1px solid color-mix(in srgb, var(--md-on-surface) 14%, transparent)'

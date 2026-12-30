@@ -5,9 +5,9 @@ import type { Transition } from 'framer-motion';
  */
 export const SPRING_SNAPPY: Transition = {
   type: 'spring',
-  stiffness: 500,
-  damping: 35,
-  mass: 0.8,
+  stiffness: 540,
+  damping: 38,
+  mass: 0.72,
 };
 
 /**
@@ -16,16 +16,16 @@ export const SPRING_SNAPPY: Transition = {
  */
 export const SPRING_LIQUID_LEAD: Transition = {
   type: 'spring',
-  stiffness: 460,
-  damping: 34,
-  mass: 0.78,
+  stiffness: 500,
+  damping: 36,
+  mass: 0.72,
 };
 
 export const SPRING_LIQUID_TRAIL: Transition = {
   type: 'spring',
-  stiffness: 265,
-  damping: 27,
-  mass: 0.96,
+  stiffness: 300,
+  damping: 29,
+  mass: 0.9,
 };
 
 /**
@@ -33,9 +33,9 @@ export const SPRING_LIQUID_TRAIL: Transition = {
  */
 export const SPRING_PRESS: Transition = {
   type: 'spring',
-  stiffness: 480,
-  damping: 30,
-  mass: 0.7,
+  stiffness: 520,
+  damping: 34,
+  mass: 0.65,
 };
 
 /**
@@ -43,9 +43,9 @@ export const SPRING_PRESS: Transition = {
  */
 export const SPRING_SHEET: Transition = {
   type: 'spring',
-  stiffness: 420,
-  damping: 36,
-  mass: 0.85,
+  stiffness: 460,
+  damping: 38,
+  mass: 0.8,
 };
 
 /**
@@ -53,43 +53,39 @@ export const SPRING_SHEET: Transition = {
  */
 export const SPRING_EXPRESSIVE: Transition = {
   type: 'spring',
-  stiffness: 350,
-  damping: 28,
-  mass: 0.88,
+  stiffness: 380,
+  damping: 30,
+  mass: 0.82,
 };
 
 /**
- * Interruptible directional spatial spring for Pulse <-> People <-> Ledger.
+ * Interruptible directional spatial glide for Pulse <-> People <-> Ledger.
  */
 export const TAB_GLIDE_TRANSITION: Transition = {
-  type: 'spring',
-  stiffness: 460,
-  damping: 38,
-  mass: 0.78,
+  duration: 0.16,
+  ease: [0.22, 1, 0.36, 1],
 };
 
 export const SCRIM_TRANSITION: Transition = {
-  type: 'spring',
-  stiffness: 520,
-  damping: 40,
-  mass: 0.65,
+  duration: 0.18,
+  ease: [0.22, 1, 0.36, 1],
 };
 
 /**
- * Subtree entrance stagger tuned for immediate visibility during rapid interruptions.
+ * Ultra-subtle entrance stagger (no jarring opacity dip on tab switch).
  */
 export const SECTION_STAGGER_CONTAINER = {
-  hidden: { opacity: 0.92 },
+  hidden: { opacity: 1 },
   visible: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.02,
+      staggerChildren: 0.015,
     },
   },
 };
 
 export const SECTION_STAGGER_ITEM = {
-  hidden: { opacity: 0.9, y: 6 },
+  hidden: { opacity: 0.96, y: 4 },
   visible: {
     opacity: 1,
     y: 0,

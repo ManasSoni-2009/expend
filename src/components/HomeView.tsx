@@ -130,12 +130,12 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
         className="hero-matte-card rounded-[32px] p-6 space-y-4"
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[13px] font-medium opacity-75 tracking-[-0.01em]">
+          <span className="lucent-live-label text-[13px] font-medium opacity-75 tracking-[-0.01em] inline-flex items-center gap-2">
             {isCurrentMonth ? 'This month' : `${monthOnlyName} spend`}
           </span>
 
           {budgetPercent !== null && monthlyBudget !== null && (
-            <span className="text-[13px] font-medium opacity-75 tabular-nums">
+            <span className="lucent-meta text-[13px] font-medium opacity-75 tabular-nums">
               {budgetPercent}% of {formatCurrency(monthlyBudget, currency)}
             </span>
           )}
@@ -150,7 +150,7 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
           {/* Sleek 4px flat pill progress bar */}
           {budgetPercent !== null && (
             <div
-              className="h-1 w-full rounded-full overflow-hidden"
+              className="lucent-progress-track relative h-1 w-full rounded-full overflow-hidden"
               style={{
                 backgroundColor: 'color-mix(in srgb, var(--md-on-primary-container) 16%, transparent)',
               }}
@@ -159,12 +159,17 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
                 initial={false}
                 animate={{ scaleX: budgetBarScale }}
                 transition={SPRING_EXPRESSIVE}
-                className="h-full w-full rounded-full will-change-transform"
+                className="lucent-progress-fill h-full w-full rounded-full will-change-transform"
                 style={{
                   transformOrigin: 'left',
                   backgroundColor:
                     budgetPercent >= 95 ? 'var(--md-owe-fg)' : 'var(--md-primary)',
                 }}
+              />
+              <span
+                aria-hidden="true"
+                className="lucent-progress-pip"
+                style={{ left: `${Math.max(2, Math.min(99, budgetPercent))}%` }}
               />
             </div>
           )}
@@ -335,7 +340,7 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
             />
 
             <div className="flex flex-col gap-[3px]">
-              <AnimatePresence mode="popLayout">
+              <AnimatePresence initial={false}>
                 {effectiveList.length > 0 ? (
                   effectiveList.map((ledger, idx) => {
                     const isToPay = ledger.netBalance < 0;

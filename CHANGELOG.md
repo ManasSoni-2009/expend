@@ -2,6 +2,15 @@
 
 All notable releases for **expend** are documented here.
 
+## [v2.2.2] — 2026-12-30
+
+### Optical Liquid Glass Navbar, Round-Dot Doto & Red Micro-Accents, Integrated Launch Reveal & 120Hz Motion
+- **True Translucent Optical Liquid Glass Navbar (`FloatingDock.tsx`, `index.css`, `TopBar.tsx`):** Removed the `44%` solid bottom fade wall behind the floating dock in `ios-liquid` so scrolling content visibly glides behind the glass capsule. Added a real lightweight inline SVG `feDisplacementMap` optical refraction lens behind `.glass-navbar-tint` (with clean blur fallback), dual specular rim highlights, and translucent scrolled headers.
+- **Lucent Round-Dot LEDs & Surgical Red Micro-Accents (`@fontsource-variable/doto`, `index.css`, `HomeView.tsx`, `FloatingDock.tsx`):** Replaced static square-pixel `Doto` (`ROND=0`) with variable `Doto` configured at `'ROND' 100` circular LED dots for hero spend digits, paired with subtle `#D71921` micro-accents (live dot beside *This month*, `7px` budget-bar endpoint pip, `4px` active-tab dot) and crisp technical micro-labels while keeping zero wallpaper/border bloat.
+- **Integrated 120fps Launch Reveal (`GlassRevealSplash.tsx`, `styles.xml`, `App.tsx`):** Replaced the low-res `256px` WebGL2 canvas curtain with an infinite-resolution crisp SVG split-loop reveal inside a theme-native frosted/monochrome tile (`~0.68s`) that zooms the live Pulse screen smoothly in underneath (`0.968 → 1.0`), matched to `#000000` Android `windowBackground`.
+- **Whole-App 120fps Animation Optimization (`MotionSheet.tsx`, `App.tsx`, `motion.ts`, `HomeView.tsx`, `PeopleView.tsx`):** Removed full-viewport `blur(6px)` from modal scrims, stopped animating `borderRadius` on the root app shell, replaced nested `mode="popLayout"` layout thrashing with crisp GPU-only transforms/opacity, and tuned spring damping/stiffness.
+- Bumped release version to `v2.2.2` (`versionCode = 16`).
+
 ## [v2.2.1] — 2026-12-30
 
 ### Authentic Liquid & Lucent Themes + Fluid Single-Timeline Launch Reveal

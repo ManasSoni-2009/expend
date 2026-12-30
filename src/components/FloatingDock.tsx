@@ -409,12 +409,55 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
 
   const displayActiveIndex = dragHoverIndex ?? activeIndex;
 
+  // Smooth convex bevel displacement map (neutral #808080 center, R/G optical edge refraction rim)
+  const lensMapDataUri =
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 62' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='gx' x1='0' x2='1' y1='0' y2='0'%3E%3Cstop offset='0%25' stop-color='%23ff8080'/%3E%3Cstop offset='14%25' stop-color='%23808080'/%3E%3Cstop offset='86%25' stop-color='%23808080'/%3E%3Cstop offset='100%25' stop-color='%23008080'/%3E%3C/linearGradient%3E%3ClinearGradient id='gy' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%2380ff80'/%3E%3Cstop offset='26%25' stop-color='%23808080'/%3E%3Cstop offset='74%25' stop-color='%23808080'/%3E%3Cstop offset='100%25' stop-color='%23800080'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='280' height='62' rx='31' fill='%23808080'/%3E%3Crect width='280' height='62' rx='31' fill='url(%23gx)' style='mix-blend-mode:hard-light' opacity='0.9'/%3E%3Crect width='280' height='62' rx='31' fill='url(%23gy)' style='mix-blend-mode:hard-light' opacity='0.9'/%3E%3C/svg%3E";
+
   return (
     <>
-      {/* Bottom Solid-to-Transparent Fade Scrim */}
+      {/* Hidden Optical Liquid Glass Refraction Filter (Chromium / Android WebView) */}
+      <svg
+        width="0"
+        height="0"
+        aria-hidden="true"
+        className="pointer-events-none fixed opacity-0"
+        style={{ position: 'fixed', width: 0, height: 0, overflow: 'hidden' }}
+      >
+        <defs>
+          <filter
+            id="ios-liquid-refract"
+            x="-8%"
+            y="-18%"
+            width="116%"
+            height="136%"
+            colorInterpolationFilters="sRGB"
+          >
+            <feImage
+              href={lensMapDataUri}
+              result="lensMap"
+              preserveAspectRatio="none"
+            />
+            <feGaussianBlur in="lensMap" stdDeviation="1.6" result="softLens" />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="softLens"
+              scale="22"
+              xChannelSelector="R"
+              yChannelSelector="G"
+              result="bent"
+            />
+            <feGaussianBlur in="bent" stdDeviation="0.4" result="smoothBent" />
+            <feMerge>
+              <feMergeNode in="smoothBent" />
+            </feMerge>
+          </filter>
+        </defs>
+      </svg>
+
+      {/* Bottom Solid-to-Transparent Fade Scrim (hidden under ios-liquid for true translucency) */}
       <div
         aria-hidden="true"
-        className="fixed inset-x-0 bottom-0 z-[25] h-[128px] pointer-events-none"
+        className="dock-bottom-scrim fixed inset-x-0 bottom-0 z-[25] h-[128px] pointer-events-none transition-opacity duration-200"
         style={{
           background:
             'linear-gradient(to top, var(--md-surface) 0%, var(--md-surface) 44%, transparent 100%)',
@@ -485,7 +528,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
                       ? `${label}, ${pendingCount} pending`
                       : label
                   }
-                  className="relative z-10 flex-1 basis-0 h-[52px] rounded-full flex flex-col items-center justify-center cursor-pointer select-none"
+                  className="dock-tab-btn relative z-10 flex-1 basis-0 h-[52px] rounded-full flex flex-col items-center justify-center cursor-pointer select-none"
                 >
                   {/* Clean 6px Coral Dot Offset Clear of Icon Strokes */}
                   {id === 'people' && pendingCount > 0 && (

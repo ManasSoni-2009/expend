@@ -13,13 +13,19 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '2.2.1',
-  versionCode: 15,
+  version: '2.2.2',
+  versionCode: 16,
   githubRepo: 'ManasSoni-2009/expend',
   supportEmail: 'manassoni009@gmail.com',
 } as const;
 
-export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.2.1
+export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.2.2
+- **True Translucent Optical Liquid Glass Navbar (\`Liquid\`):** Removed the opaque bottom fade wall sitting behind the floating dock so scrolling cards, icons, and colors visibly flow, blur, and refract right underneath through a real SVG optical displacement lens (\`feDisplacementMap\` + dual specular rim + \`blur(18px) saturate(210%)\`), with translucent scrolled headers and polished HIG spacing.
+- **Refined Lucent (\`Lucent\`):** Upgraded \`Doto\` to the variable font with circular LED dots (\`'ROND' 100\`), paired with crisp uppercase technical micro-labels and surgical \`#D71921\` micro-accents (live dot beside **This month**, spend-bar endpoint pip, and subtle active-tab indicator dot) — still zero dot wallpaper, zero wireframe border spam, and monochrome inverted controls.
+- **Integrated 120fps Launch Reveal:** Replaced the low-resolution WebGL2 curtain with an infinite-resolution crisp SVG emblem reveal inside a real frosted glass squircle (\`~0.68s\`) that settles the live Pulse screen smoothly underneath (\`scale 0.968 → 1.0\`) with pure \`#000000\` cold-launch matching.
+- **Butter-Smooth App-Wide Motion:** Eliminated full-screen \`blur(6px)\` scrim blur in \`MotionSheet\`, stopped animating \`borderRadius\` on the whole app shell, removed nested \`popLayout\` layout thrashing across tabs/rows, and tuned spring physics for locked 120Hz fluidity.
+
+### Highlights from Expend v2.2.1
 - **Refined iOS 27 Glass (\`Liquid\`):** Removed every decorative gradient across hero cards, buttons, segmented controls, and tabs — rebuilt with pure flat Apple HIG semantic surfaces (\`#000000\`/\`#1C1C1E\` dark, \`#F2F2F7\`/\`#FFFFFF\` light), flat system blue (\`#0A84FF\`/\`#007AFF\`), concentric neutral optical glass strictly on floating chrome, and a circular \`+\` button.
 - **Refined Lucent (\`Lucent\`):** Radical minimalist overhaul — removed dot-grid wallpaper, wireframe border spam, and red floods. Uses pure luminance stepping (\`#000000\`/\`#1B1B1B\` dark, \`#F4F4F4\`/\`#FFFFFF\` light), monochrome inverted active states, restrained single-point \`#D71921\` micro-signals, clean \`Space Grotesk\` UI headers, crisp \`Space Mono\` inline numerals, and dot-matrix \`Doto\` reserved exclusively for the hero monthly spend digits.
 - **Fluid App-Open Reveal:** Rebuilt \`GlassRevealSplash\` on a single unified timeline (\`~1.18s\`) with module-level \`256px\` SDF pre-warming, exact \`timeToReach()\` spring sync, frame-1 compile-spike protection, and seamless direct dissolve straight into Pulse (zero start stutter or two-stage exit hitch).
