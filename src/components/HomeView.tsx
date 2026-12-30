@@ -536,7 +536,7 @@ export const HomeView: React.FC<HomeViewProps> = memo(({
                           triggerHaptic('tick');
                           onEditExpense(exp);
                         }}
-                        className={`card-surface w-full min-h-[64px] px-4 py-3 ${radiusClass} flex items-center justify-between gap-3 text-left cursor-pointer`}
+                        className={`card-surface ledger-row-cv w-full min-h-[64px] px-4 py-3 ${radiusClass} flex items-center justify-between gap-3 text-left cursor-pointer`}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <CategoryBadge category={exp.category} size="md" />

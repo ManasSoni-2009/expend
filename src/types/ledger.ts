@@ -11,9 +11,9 @@ export type ExpenseCategory =
   | 'other';
 
 export type ThemeId =
-  | 'electric-sage'
+  | 'ios-liquid'
   | 'digital-lavender'
-  | 'tangerine-bloom'
+  | 'nothing-lucent'
   | 'cobalt-mist'
   | 'rose-quartz'
   | 'monochrome-ink';

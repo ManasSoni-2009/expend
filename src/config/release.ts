@@ -13,13 +13,19 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '2.1.1',
-  versionCode: 13,
+  version: '2.2.0',
+  versionCode: 14,
   githubRepo: 'ManasSoni-2009/expend',
   supportEmail: 'manassoni009@gmail.com',
 } as const;
 
-export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.1.1
+export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.2.0
+- **Refreshed Theme Collection:** Added **iOS 27 Glass** (refractive floating chrome, specular rims, HIG grouped inset cards, fluid springs) and **Lucent** (dot-matrix display typography, pure high-contrast surfaces, crisp hairline grid), with seamless migration from previous presets.
+- **True Multi-Level Window Stacking:** Rebuilt modal sheets on a dynamic LIFO stack (\`SheetStackProvider\`) so nested windows (\`Settings → Trash\`, \`Group → Expense → Edit\`, \`Friend → Edit\`) always appear on top with depth-aware scale-back and exact Back/Escape dismissal.
+- **Fast Liquid Glass Launch Reveal:** Added a snappy (\`~1.35s\`) WebGL2 optical dispersion reveal around the Expend emblem on cold launch (theme-aware, tap-to-skip, reduced-motion safe, CSS fallback).
+- **Smoother Scrolling & Motion:** Tuned spring physics, isolated GPU layers, \`content-visibility: auto\` rows, and \`touch-action: pan-y\` across Pulse, People, and Ledger.
+
+### Highlights from Expend v2.1.1
 - **Fixed Live Group Invite Joins:** Fixed cold-start Android deep-link drop before React mount, preserved pending invites across Google Sign-In redirects on Web & Android, paused onboarding while an invite sheet is open, automatically switched **People → Groups** after joining (including trashed-group rejoin), and flushed joined groups immediately to device storage.
 - **Clear Sign-In Prompt & Inline Errors:** Joining a shared group when signed out now displays a clear **Sign in required** card and brings you straight back to the invite sheet. Failed joins stay open with an actionable inline error message instead of silently closing.
 - **Invite Link Hardening (\`j.html\`):** Fixed double URL decoding on group names containing \`%\`, accepted both \`?c=\` and \`?join=\`, and added sign-in guidance.

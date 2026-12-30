@@ -672,7 +672,6 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                         transition={SPRING_SNAPPY}
                         onClick={() => {
                           triggerHaptic('tick');
-                          onClose();
                           onOpenTrash();
                         }}
                         className={`matte-well w-full min-h-[54px] px-4 py-3 ${getGroupedCardRadiusClass(0, 3)} flex items-center justify-between gap-3 text-left cursor-pointer`}
@@ -1095,7 +1094,6 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                       transition={SPRING_SNAPPY}
                       onClick={() => {
                         triggerHaptic('click');
-                        onClose();
                         onOpenUpdates();
                       }}
                       className={`matte-well w-full min-h-[60px] px-4 py-3 ${getGroupedCardRadiusClass(0, 5)} flex items-center justify-between gap-3 text-left cursor-pointer`}
@@ -1207,7 +1205,6 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = memo(({
                       transition={SPRING_SNAPPY}
                       onClick={() => {
                         triggerHaptic('tick');
-                        onClose();
                         onOpenFeedback();
                       }}
                       className={`matte-well w-full min-h-[54px] px-4 py-3 ${getGroupedCardRadiusClass(2, 5)} flex items-center justify-between gap-3 text-left cursor-pointer`}

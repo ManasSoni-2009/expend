@@ -129,7 +129,7 @@ export const OnboardingOverlay: React.FC<OnboardingOverlayProps> = memo(({
       role="dialog"
       aria-modal="true"
       aria-label="Welcome to expend"
-      className="fixed inset-0 z-[60] flex justify-center bg-[var(--md-surface)] overflow-hidden"
+      className="fixed inset-0 z-[200] flex justify-center bg-[var(--md-surface)] overflow-hidden"
     >
       <div
         className="w-full max-w-[430px] h-[100dvh] flex flex-col px-6"

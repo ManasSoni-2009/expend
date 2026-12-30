@@ -105,7 +105,6 @@ export const ExpenseDetailSheet: React.FC<ExpenseDetailSheetProps> = memo(({
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       triggerHaptic('tick');
-                      onClose();
                       onEdit(expense);
                     }}
                     className="min-h-[36px] px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold matte-pill cursor-pointer"

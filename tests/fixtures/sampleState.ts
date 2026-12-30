@@ -108,7 +108,7 @@ export function createDemoState(referenceTodayISO = getTodayISO()): TabAppState 
       },
     ],
     settings: {
-      themeId: 'electric-sage',
+      themeId: 'ios-liquid',
       mode: 'dark',
       currency: '₹',
       monthlyBudget: 5000,

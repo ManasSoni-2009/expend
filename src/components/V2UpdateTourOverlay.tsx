@@ -99,7 +99,7 @@ export const V2UpdateTourOverlay: React.FC<V2UpdateTourOverlayProps> = memo(({
       role="dialog"
       aria-modal="true"
       aria-label="What is new in Expend v2"
-      className="fixed inset-0 z-[75] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[200] flex items-center justify-center p-4"
       style={{
         backgroundColor: 'rgba(0, 0, 0, 0.72)',
         backdropFilter: 'blur(8px)',

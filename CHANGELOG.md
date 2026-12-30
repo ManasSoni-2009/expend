@@ -2,6 +2,15 @@
 
 All notable releases for **expend** are documented here.
 
+## [v2.2.0] — 2026-12-30
+
+### Liquid & Lucent Themes, LIFO Window Stacking, Smooth Motion & Glass Launch Reveal
+- **Refreshed Theme Options (`tokens.ts`, `index.css`, `migrations.ts`, `receiptImage.ts`):** Introduced **iOS 27 Glass** (`ios-liquid` — HIG layer discipline, optical floating capsule glass, specular inner rims, SF Pro / Inter system stack) and **Lucent** (`nothing-lucent` — bundled SIL OFL `Doto` + `Space Grotesk` + `Space Mono`, pure OLED/chalk canvas, `1px` grid rules, single-point `#D71921` accent), with transparent migration from legacy saved presets.
+- **Dynamic LIFO Window Stacking (`SheetStackProvider.tsx`, `MotionSheet.tsx`, `useBackHandler.ts`, `App.tsx`):** Replaced hardcoded `z-50` across all 13 sheets with ordered dynamic stacking (`100 + depth * 10`), fixing nested sheets (`Settings → Trash`, `Group → ExpenseDetail → QuickAdd`, `Friend → Edit`, `Group → Add expense`), adding depth-aware scale-back/dimming, raising toasts above stacked sheets (`z-[400]`), and ensuring hardware Back/Escape pops strictly the topmost window.
+- **Fast WebGL2 Liquid Glass App-Open Reveal (`GlassRevealSplash.tsx`):** Added a non-blocking `~1.35s` single-pass WebGL2 refraction & dispersion reveal (`TEX = 512`, Expend emblem, theme-aware, tap-to-skip, deep-link bypass, `prefers-reduced-motion` aware, CSS fallback, full GPU context cleanup).
+- **Smoother Scrolling & Transitions (`motion.ts`, `FloatingDock.tsx`, `TopBar.tsx`, `HomeView.tsx`, `PeopleView.tsx`):** Refined spring curves, moved glass blur control cleanly to CSS per theme, added scroll-aware header transitions, `touch-action: pan-y`, and `content-visibility: auto` row virtualization.
+- Bumped release version to `v2.2.0` (`versionCode = 14`).
+
 ## [v2.1.1] — 2026-12-26
 
 ### Live Group Invite Join Fix & Sign-In Prompt

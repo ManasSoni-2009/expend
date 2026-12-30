@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { animate, motion, useMotionValue } from 'framer-motion';
 import { SCRIM_TRANSITION, SPRING_SHEET } from '../design/motion';
 import { triggerHaptic } from '../design/haptics';
+import { useSheetStackRegistration } from './SheetStackProvider';
 
 export interface SheetDragHandle {
   start: (e: React.PointerEvent) => void;
@@ -17,8 +18,8 @@ interface MotionSheetProps {
 }
 
 /**
- * 120fps solid opaque matte bottom sheet with isolated GPU MotionValue
- * swipe-down drag physics over a dimmed blurred backdrop.
+ * 120fps bottom sheet with dynamic LIFO stacking (`SheetStackProvider`),
+ * depth-aware parent scale-back/dimming, and isolated GPU MotionValue drag physics.
  */
 export const MotionSheet: React.FC<MotionSheetProps> = ({
   onClose,
@@ -28,6 +29,7 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
   onSubmit,
   children,
 }) => {
+  const { zIndex, depthFromTop, isTop } = useSheetStackRegistration(onClose);
   const dragY = useMotionValue(0);
   const dragAnimRef = useRef<{ stop: () => void } | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
@@ -41,6 +43,7 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
 
   const startHeaderDrag = useCallback(
     (e: React.PointerEvent) => {
+      if (!isTop) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
 
       dragAnimRef.current?.stop();
@@ -93,7 +96,7 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
       window.addEventListener('pointerup', onEnd, { passive: true });
       window.addEventListener('pointercancel', onEnd, { passive: true });
     },
-    [dragY, onClose],
+    [dragY, onClose, isTop],
   );
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -113,66 +116,74 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
   }, []);
 
   const handleObject: SheetDragHandle = { start: startHeaderDrag };
+  const clampedDepth = Math.min(depthFromTop, 2);
+  const stackedScale = 1 - clampedDepth * 0.032;
+  const stackedOffsetY = -clampedDepth * 12;
 
   return (
     <div
       ref={dialogRef}
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-end justify-center outline-none"
+      data-sheet-depth={depthFromTop}
+      style={{ zIndex }}
+      className="fixed inset-0 flex items-end justify-center outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby={ariaLabelledBy}
     >
-      {/* Dimmed Scrim with subtle blur strictly on backdrop */}
+      {/* Dimmed Scrim (only topmost sheet scrim intercepts clicks) */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={SCRIM_TRANSITION}
-        onClick={onClose}
+        onClick={isTop ? onClose : undefined}
         className="fixed inset-0"
         style={{
-          backgroundColor: 'rgba(0, 0, 0, 0.62)',
-          backdropFilter: 'blur(4px)',
-          WebkitBackdropFilter: 'blur(4px)',
+          pointerEvents: isTop ? 'auto' : 'none',
+          backgroundColor: depthFromTop === 0 ? 'rgba(0, 0, 0, 0.56)' : 'rgba(0, 0, 0, 0.34)',
+          backdropFilter: depthFromTop === 0 ? 'blur(6px)' : 'none',
+          WebkitBackdropFilter: depthFromTop === 0 ? 'blur(6px)' : 'none',
         }}
       />
 
-      {/* Slide-in Transition Wrapper (isolated from dragY MotionValue) */}
+      {/* Slide-in Transition Wrapper with depth-aware scale-back */}
       <motion.div
         initial={{ y: '100%' }}
-        animate={{ y: 0 }}
+        animate={{ y: stackedOffsetY, scale: stackedScale, opacity: clampedDepth >= 2 ? 0.88 : 1 }}
         exit={{ y: '100%' }}
         transition={SPRING_SHEET}
         className="relative z-10 w-full max-w-[430px] flex justify-center"
-        style={{ willChange: 'transform' }}
+        style={{ transformOrigin: 'center bottom', willChange: 'transform, opacity' }}
       >
-          {asForm ? (
-            <motion.form
-              onSubmit={onSubmit}
-              style={{
-                y: dragY,
-                maxHeight: 'min(92dvh, calc(var(--vvh, 100dvh) - max(12px, var(--safe-top))))',
-                overscrollBehavior: 'contain',
-                willChange: 'transform',
-              }}
-              className={`sheet-surface w-full ${maxHeightClass} rounded-t-[32px] flex flex-col overflow-hidden`}
-            >
-              {children(handleObject)}
-            </motion.form>
-          ) : (
-            <motion.div
-              style={{
-                y: dragY,
-                maxHeight: 'min(92dvh, calc(var(--vvh, 100dvh) - max(12px, var(--safe-top))))',
-                overscrollBehavior: 'contain',
-                willChange: 'transform',
-              }}
-              className={`sheet-surface w-full ${maxHeightClass} rounded-t-[32px] flex flex-col overflow-hidden`}
-            >
-              {children(handleObject)}
-            </motion.div>
-          )}
+        {asForm ? (
+          <motion.form
+            onSubmit={onSubmit}
+            style={{
+              y: dragY,
+              maxHeight: 'min(92dvh, calc(var(--vvh, 100dvh) - max(12px, var(--safe-top))))',
+              overscrollBehavior: 'contain',
+              willChange: 'transform',
+              pointerEvents: isTop ? 'auto' : 'none',
+            }}
+            className={`sheet-surface w-full ${maxHeightClass} rounded-t-[32px] flex flex-col overflow-hidden`}
+          >
+            {children(handleObject)}
+          </motion.form>
+        ) : (
+          <motion.div
+            style={{
+              y: dragY,
+              maxHeight: 'min(92dvh, calc(var(--vvh, 100dvh) - max(12px, var(--safe-top))))',
+              overscrollBehavior: 'contain',
+              willChange: 'transform',
+              pointerEvents: isTop ? 'auto' : 'none',
+            }}
+            className={`sheet-surface w-full ${maxHeightClass} rounded-t-[32px] flex flex-col overflow-hidden`}
+          >
+            {children(handleObject)}
+          </motion.div>
+        )}
       </motion.div>
     </div>
   );

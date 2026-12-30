@@ -102,7 +102,7 @@ function drawExpendEmblem(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.lineWidth = 62;
-  ctx.strokeStyle = mode === 'dark' ? tokens.primary : '#B8F296';
+  ctx.strokeStyle = tokens.primary;
   ctx.stroke();
 
   // Lower accent crescent
@@ -112,7 +112,7 @@ function drawExpendEmblem(
   ctx.bezierCurveTo(306, 392, 338, 376, 358, 352);
   ctx.lineCap = 'round';
   ctx.lineWidth = 62;
-  ctx.strokeStyle = mode === 'dark' ? tokens.collectFg : '#6CE4AF';
+  ctx.strokeStyle = mode === 'dark' ? tokens.collectFg : tokens.onPrimaryContainer;
   ctx.stroke();
 
   ctx.restore();

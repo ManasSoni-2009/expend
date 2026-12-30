@@ -76,6 +76,7 @@ import {
   shouldShowV2Tour,
 } from './components/V2UpdateTourOverlay';
 import { OnboardingOverlay } from './components/OnboardingOverlay';
+import { GlassRevealSplash, shouldPlayLaunchReveal } from './components/GlassRevealSplash';
 import type { Expense, ExpenseGroup, ExpenseType, Friend } from './types/ledger';
 import { openSafeExternalUrl } from './config/release';
 import { pickNextFriendColorToken } from './design/tokens';
@@ -190,6 +191,14 @@ export function App() {
   const [v2TourOpen, setV2TourOpen] = useState<boolean>(() =>
     shouldShowV2Tour(state.expenses.length > 0 || state.settlements.length > 0),
   );
+  const [launchRevealOpen, setLaunchRevealOpen] = useState<boolean>(() => {
+    const hasUrlDeepLink =
+      typeof window !== 'undefined' &&
+      (window.location.search.includes('join=') ||
+        window.location.search.includes('c=') ||
+        Boolean((window as unknown as { __expendPendingDeepLink?: string }).__expendPendingDeepLink));
+    return shouldPlayLaunchReveal(hasUrlDeepLink || Boolean(pendingInvite));
+  });
   const circleDocsCacheRef = useRef<Map<string, RemoteCircleDoc>>(new Map());
 
   // Flush queued live-circle mutations automatically when back online
@@ -1201,10 +1210,6 @@ export function App() {
                 exit={{ opacity: 0, y: 14, scale: 0.94 }}
                 transition={SPRING_EXPRESSIVE}
                 className="glass-popover pointer-events-auto w-full max-w-[388px] rounded-full pl-4 pr-2 py-1.5 flex items-center justify-between gap-2"
-                style={{
-                  backdropFilter: 'blur(24px) saturate(150%)',
-                  WebkitBackdropFilter: 'blur(24px) saturate(150%)',
-                }}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <Download className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
@@ -1240,7 +1245,7 @@ export function App() {
 
         {/* Floating Frosted Safe UPI Return Prompt, Undo & Info Toasts */}
         <div
-          className="fixed inset-x-0 z-[70] flex flex-col items-center gap-2 pointer-events-none px-4"
+          className="fixed inset-x-0 z-[400] flex flex-col items-center gap-2 pointer-events-none px-4"
           style={{ bottom: 'calc(6.25rem + var(--safe-bottom))' }}
         >
           <AnimatePresence>
@@ -1252,10 +1257,6 @@ export function App() {
                 exit={{ opacity: 0, y: 12, scale: 0.94 }}
                 transition={SPRING_EXPRESSIVE}
                 className="glass-popover pointer-events-auto w-full max-w-[388px] rounded-full pl-4 pr-2 py-1.5 flex items-center justify-between gap-2"
-                style={{
-                  backdropFilter: 'blur(24px) saturate(150%)',
-                  WebkitBackdropFilter: 'blur(24px) saturate(150%)',
-                }}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <Smartphone className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
@@ -1292,10 +1293,6 @@ export function App() {
                 exit={{ opacity: 0, y: 12, scale: 0.94 }}
                 transition={SPRING_EXPRESSIVE}
                 className="glass-popover pointer-events-auto w-full max-w-[388px] rounded-full pl-4 pr-2 py-1.5 flex items-center justify-between gap-2"
-                style={{
-                  backdropFilter: 'blur(24px) saturate(150%)',
-                  WebkitBackdropFilter: 'blur(24px) saturate(150%)',
-                }}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <CheckCircle2 className="w-4 h-4 text-[var(--md-primary)] shrink-0" />
@@ -1336,10 +1333,6 @@ export function App() {
                 exit={{ opacity: 0, y: 10, scale: 0.94 }}
                 transition={SPRING_EXPRESSIVE}
                 className="glass-popover pointer-events-auto rounded-full px-4 py-2 text-xs font-semibold text-[var(--md-on-surface)]"
-                style={{
-                  backdropFilter: 'blur(24px) saturate(150%)',
-                  WebkitBackdropFilter: 'blur(24px) saturate(150%)',
-                }}
               >
                 {infoToast.message}
               </motion.div>
@@ -1430,7 +1423,6 @@ export function App() {
           onToggleArchive={toggleArchiveGroup}
           onDeleteGroup={deleteGroup}
           onAddGroupExpense={(gid) => {
-            setActiveGroupId(null);
             openNewQuickAdd('i_paid', gid);
           }}
           onOpenExpense={(exp) => setDetailExpenseId(exp.id)}
@@ -1573,6 +1565,14 @@ export function App() {
             />
           )}
         </AnimatePresence>
+
+        {launchRevealOpen && !pendingInvite && (
+          <GlassRevealSplash
+            themeId={state.settings.themeId}
+            mode={resolvedMode}
+            onDone={() => setLaunchRevealOpen(false)}
+          />
+        )}
       </div>
     </MotionConfig>
   );

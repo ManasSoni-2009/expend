@@ -8,6 +8,14 @@
 @import "@fontsource/inter/500.css";
 @import "@fontsource/inter/600.css";
 @import "@fontsource/inter/700.css";
+@import "@fontsource/doto/latin-700.css";
+@import "@fontsource/doto/latin-800.css";
+@import "@fontsource/space-grotesk/latin-400.css";
+@import "@fontsource/space-grotesk/latin-500.css";
+@import "@fontsource/space-grotesk/latin-600.css";
+@import "@fontsource/space-grotesk/latin-700.css";
+@import "@fontsource/space-mono/latin-400.css";
+@import "@fontsource/space-mono/latin-700.css";
 
 :root {
   --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
@@ -50,6 +58,7 @@
 .app-scroll {
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .font-display {
@@ -140,8 +149,8 @@
 /* Precision Frosted Undo Toast (Reserved strictly for ephemeral floating toasts) */
 .glass-popover {
   background: rgba(22, 22, 26, 0.88);
-  backdrop-filter: blur(24px) saturate(150%);
   -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.55);
 }
@@ -161,8 +170,8 @@
 
 .glass-navbar-tint {
   background: rgba(22, 22, 26, 0.84);
-  backdrop-filter: blur(24px) saturate(150%);
   -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
 }
 
 .light .glass-navbar {
@@ -276,7 +285,381 @@
 
 .ledger-row-cv {
   content-visibility: auto;
-  contain-intrinsic-size: 64px;
+  contain-intrinsic-size: 68px;
+}
+
+/* =====================================================================
+ * CSS Fallback for Launch Liquid Glass Tile (when WebGL2 unavailable)
+ * ===================================================================== */
+@keyframes splashSquircleIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.58);
+    border-radius: 50%;
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.02);
+    border-radius: 36px;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    border-radius: 40px;
+  }
+}
+
+.splash-css-glass-tile {
+  width: 176px;
+  height: 176px;
+  border-radius: 40px;
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  animation: splashSquircleIn 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* =====================================================================
+ * THEME: iOS 27 Liquid Glass (Apple HIG Layer Separation)
+ * - Content cards remain opaque grouped inset cells (never blurred).
+ * - Floating chrome (nav capsule, pills, popovers, toolbars, FAB) uses
+ *   multi-layer refractive glass with dual specular rim highlights.
+ * ===================================================================== */
+:root[data-theme="ios-liquid"] {
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+}
+
+:root[data-theme="ios-liquid"] .hero-matte-card {
+  border-radius: 28px;
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--md-primary) 22%, #1C1C1E) 0%,
+    #141923 58%,
+    #12161E 100%
+  );
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 12px 34px rgba(0, 0, 0, 0.34);
+}
+
+:root[data-theme="ios-liquid"].light .hero-matte-card {
+  background: linear-gradient(
+    155deg,
+    #EEF6FF 0%,
+    #E1F0FF 55%,
+    #DCEBFF 100%
+  );
+  border: 0.5px solid rgba(0, 122, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 10px 28px rgba(0, 122, 255, 0.09);
+}
+
+:root[data-theme="ios-liquid"] .card-surface {
+  border: 0.5px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="ios-liquid"].light .card-surface {
+  background-color: #FFFFFF;
+  border: 0.5px solid rgba(60, 60, 67, 0.12);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.035);
+}
+
+:root[data-theme="ios-liquid"] .glass-navbar {
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.12),
+    0 18px 44px -10px rgba(0, 0, 0, 0.62) !important;
+}
+
+:root[data-theme="ios-liquid"] .glass-navbar-tint {
+  background: linear-gradient(
+    180deg,
+    rgba(48, 52, 62, 0.56) 0%,
+    rgba(24, 26, 32, 0.66) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(200%) brightness(1.08) !important;
+  backdrop-filter: blur(32px) saturate(200%) brightness(1.08) !important;
+}
+
+:root[data-theme="ios-liquid"].light .glass-navbar {
+  border: 1px solid rgba(255, 255, 255, 0.82) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -0.5px 0 rgba(0, 0, 0, 0.06),
+    0 14px 36px -8px rgba(0, 0, 0, 0.16) !important;
+}
+
+:root[data-theme="ios-liquid"].light .glass-navbar-tint {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(244, 246, 252, 0.64) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(210%) brightness(1.04) !important;
+  backdrop-filter: blur(32px) saturate(210%) brightness(1.04) !important;
+}
+
+:root[data-theme="ios-liquid"] .dock-active-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(10, 132, 255, 0.18) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.1),
+    0 4px 14px rgba(10, 132, 255, 0.22);
+}
+
+:root[data-theme="ios-liquid"].light .dock-active-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(232, 242, 255, 0.9) 100%
+  );
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 3px 10px rgba(0, 122, 255, 0.14);
+}
+
+:root[data-theme="ios-liquid"] .sheet-surface {
+  border-top-left-radius: 38px;
+  border-top-right-radius: 38px;
+  background-color: rgba(24, 24, 28, 0.96);
+  border-top: 0.75px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 -20px 52px rgba(0, 0, 0, 0.58);
+}
+
+:root[data-theme="ios-liquid"].light .sheet-surface {
+  background-color: rgba(248, 248, 252, 0.97);
+  border-top: 0.75px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 -16px 40px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="ios-liquid"] .glass-popover,
+:root[data-theme="ios-liquid"] .opaque-popover {
+  background: rgba(34, 34, 40, 0.78);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(190%);
+  border: 0.75px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 18px 44px -10px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme="ios-liquid"].light .glass-popover,
+:root[data-theme="ios-liquid"].light .opaque-popover {
+  background: rgba(255, 255, 255, 0.78);
+  border: 0.75px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 16px 38px -10px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme="ios-liquid"] .segmented-indicator {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="ios-liquid"].light .segmented-indicator {
+  background: linear-gradient(180deg, #FFFFFF, #F5F6FA);
+  box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 7px rgba(0, 0, 0, 0.09);
+}
+
+:root[data-theme="ios-liquid"] .primary-solid-btn {
+  background: linear-gradient(180deg, #2C96FF 0%, #0A84FF 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+:root[data-theme="ios-liquid"].light .primary-solid-btn {
+  background: linear-gradient(180deg, #258EFF 0%, #007AFF 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.44);
+}
+
+/* =====================================================================
+ * THEME: Lucent (Strictly Scoped Industrial Dot-Matrix System)
+ * ===================================================================== */
+:root[data-theme="nothing-lucent"] {
+  --font-display: 'Doto', 'Space Mono', 'Inter', monospace;
+  --font-sans: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --font-mono: 'Space Mono', monospace;
+}
+
+:root[data-theme="nothing-lucent"] body {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+:root[data-theme="nothing-lucent"].light body {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.065) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+:root[data-theme="nothing-lucent"] .font-display {
+  letter-spacing: -0.02em;
+  word-spacing: 0.06em;
+}
+
+/* Keep Doto strictly for large display headers & hero spend; small inline amounts stay razor-sharp in Space Mono */
+:root[data-theme="nothing-lucent"] .font-display.tabular-nums {
+  font-family: 'Space Mono', ui-monospace, monospace;
+  letter-spacing: -0.03em;
+  word-spacing: 0;
+}
+
+:root[data-theme="nothing-lucent"] h1,
+:root[data-theme="nothing-lucent"] h1 .tabular-nums,
+:root[data-theme="nothing-lucent"] h1.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.035em;
+}
+
+:root[data-theme="nothing-lucent"] h2.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+}
+
+:root[data-theme="nothing-lucent"] button .font-display {
+  font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+}
+
+:root[data-theme="nothing-lucent"] .hero-matte-card {
+  background-color: #0D0D0D;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 12px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 16px !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"].light .hero-matte-card {
+  background-color: #FFFFFF;
+  background-image:
+    radial-gradient(rgba(0, 0, 0, 0.06) 1px, transparent 1px);
+  background-size: 12px 12px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+}
+
+:root[data-theme="nothing-lucent"] .card-surface {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"].light .card-surface {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"] .matte-well,
+:root[data-theme="nothing-lucent"] .matte-pill {
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+:root[data-theme="nothing-lucent"].light .matte-well,
+:root[data-theme="nothing-lucent"].light .matte-pill {
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+:root[data-theme="nothing-lucent"] .sheet-surface {
+  border-top-left-radius: 18px;
+  border-top-right-radius: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"].light .sheet-surface {
+  border-top: 1px solid rgba(0, 0, 0, 0.2);
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"] .glass-navbar {
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  box-shadow: none !important;
+  border-radius: 9999px;
+}
+
+:root[data-theme="nothing-lucent"] .glass-navbar-tint {
+  background: #0A0A0A !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-theme="nothing-lucent"].light .glass-navbar {
+  border: 1px solid rgba(0, 0, 0, 0.22) !important;
+}
+
+:root[data-theme="nothing-lucent"].light .glass-navbar-tint {
+  background: #FFFFFF !important;
+}
+
+:root[data-theme="nothing-lucent"] .dock-active-pill {
+  background-color: #1F1F1F;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"].light .dock-active-pill {
+  background-color: #EFEFEF;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"] .glass-popover,
+:root[data-theme="nothing-lucent"] .opaque-popover {
+  background: #0E0E0E;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"].light .glass-popover,
+:root[data-theme="nothing-lucent"].light .opaque-popover {
+  background: #FFFFFF;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"] .segmented-track {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="nothing-lucent"].light .segmented-track {
+  border: 1px solid rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="nothing-lucent"] .segmented-indicator {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"].light .segmented-indicator {
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"] .fab-shadow {
+  box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"] h1,
+:root[data-theme="nothing-lucent"] h2 {
+  font-family: var(--font-display);
+}
+
+:root[data-theme="nothing-lucent"] [aria-label="Log expense"] {
+  border-radius: 16px !important;
 }
 
 @media (min-width: 900px) {

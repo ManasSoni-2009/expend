@@ -165,6 +165,26 @@ export function migrateStateV1ToV2(raw: TabAppState): TabAppState {
       ? rawSettings.mode
       : 'dark';
 
+  const LEGACY_THEME_MAP: Record<string, TabAppState['settings']['themeId']> = {
+    'electric-sage': 'ios-liquid',
+    'tangerine-bloom': 'nothing-lucent',
+  };
+  const VALID_THEMES = new Set<TabAppState['settings']['themeId']>([
+    'ios-liquid',
+    'digital-lavender',
+    'nothing-lucent',
+    'cobalt-mist',
+    'rose-quartz',
+    'monochrome-ink',
+  ]);
+  const rawTheme = String(rawSettings.themeId ?? '');
+  const mappedTheme = LEGACY_THEME_MAP[rawTheme] ?? rawTheme;
+  const resolvedThemeId: TabAppState['settings']['themeId'] = VALID_THEMES.has(
+    mappedTheme as TabAppState['settings']['themeId'],
+  )
+    ? (mappedTheme as TabAppState['settings']['themeId'])
+    : 'monochrome-ink';
+
   return {
     ...raw,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -174,7 +194,7 @@ export function migrateStateV1ToV2(raw: TabAppState): TabAppState {
     groups,
     fxRates,
     settings: {
-      themeId: rawSettings.themeId ?? 'monochrome-ink',
+      themeId: resolvedThemeId,
       mode,
       currency,
       baseCurrencyCode: rawSettings.baseCurrencyCode || currencySymbolToCode(currency),

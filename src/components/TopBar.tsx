@@ -58,10 +58,23 @@ export const TopBar: React.FC<TopBarProps> = memo(({
   return (
     <header
       data-theme={themeId}
-      className="sticky top-0 z-20 px-5 pb-2 transition-colors duration-150"
+      className={`sticky top-0 ${pickerOpen ? 'z-[35]' : 'z-20'} px-5 pb-2 transition-colors duration-200`}
       style={{
         paddingTop: 'max(0.75rem, var(--safe-top))',
-        backgroundColor: scrolled ? 'var(--md-surface)' : 'transparent',
+        backgroundColor: scrolled
+          ? themeId === 'ios-liquid'
+            ? 'color-mix(in srgb, var(--md-surface) 74%, transparent)'
+            : 'var(--md-surface)'
+          : 'transparent',
+        backdropFilter: scrolled && themeId === 'ios-liquid' ? 'blur(26px) saturate(185%)' : undefined,
+        WebkitBackdropFilter: scrolled && themeId === 'ios-liquid' ? 'blur(26px) saturate(185%)' : undefined,
+        borderBottom: scrolled
+          ? themeId === 'nothing-lucent'
+            ? '1px solid color-mix(in srgb, var(--md-on-surface) 14%, transparent)'
+            : themeId === 'ios-liquid'
+              ? '0.5px solid color-mix(in srgb, var(--md-on-surface) 10%, transparent)'
+              : undefined
+          : undefined,
       }}
     >
       <div className="h-12 flex items-center justify-between gap-2">
@@ -92,7 +105,7 @@ export const TopBar: React.FC<TopBarProps> = memo(({
             {pickerOpen && (
               <>
                 <div
-                  className="fixed inset-0 z-20"
+                  className="fixed inset-0 z-[34]"
                   onClick={() => setPickerOpen(false)}
                   aria-hidden="true"
                 />
