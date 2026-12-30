@@ -2,6 +2,15 @@
 
 All notable releases for **expend** are documented here.
 
+## [v2.2.1] — 2026-12-30
+
+### Authentic Liquid & Lucent Themes + Fluid Single-Timeline Launch Reveal
+- **Authentic `ios-liquid` (Apple HIG):** Removed every decorative gradient on hero cards, primary buttons, dock capsule, active pill, and segmented controls. Switched to pure flat semantic surfaces (`#000000`/`#1C1C1E` dark, `#F2F2F7`/`#FFFFFF` light), flat system blue (`#0A84FF`/`#007AFF`), colorless neutral optical glass strictly on floating chrome, `UISegmentedControl` thumbs, and a circular `+` action button.
+- **Radical Minimalism `nothing-lucent` (`Lucent`):** Stripped dot-grid wallpapers, nested wireframe borders, and red button/progress floods. Switched to pure luminance stepping (`#000000` → `#1B1B1B` / `#F4F4F4` → `#FFFFFF`), monochrome inverted active states (`#FFFFFF`/`#000000`), `#D71921` strictly reserved for urgent/unread micro-signals, generous rounded card/pill radii, circular inverted `+` button, `Space Grotesk` headings/UI, `Space Mono` inline figures, and `Doto` strictly on the hero monthly spend digits.
+- **Fluid Launch Reveal (`GlassRevealSplash.tsx`):** Eliminated start stutter and two-stage exit hitch by pre-warming a `256×256` SDF on module load, restoring exact `timeToReach()` spring landing synchronization, initializing `rAF` delta after shader compile, and driving the entire exit opacity/scale dissolve (`0.78s → 1.18s`) inside a single unified `rAF` timeline directly over the live Pulse screen.
+- **Dock Geometry (`FloatingDock.tsx`):** Tightened concentric `p-[4px]` capsule spacing and removed jarring square-morph on tap.
+- Bumped release version to `v2.2.1` (`versionCode = 15`).
+
 ## [v2.2.0] — 2026-12-30
 
 ### Liquid & Lucent Themes, LIFO Window Stacking, Smooth Motion & Glass Launch Reveal

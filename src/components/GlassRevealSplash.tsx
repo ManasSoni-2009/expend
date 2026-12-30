@@ -71,36 +71,36 @@ interface Settings extends GlassTuning {
   logoColor: string;
 }
 
-// Fast ~1.35s reveal tuned for mobile ARM64 launch responsiveness
+// Unified ~1.18s single-timeline reveal tuned for fluid mobile ARM64 launch
 const FAST_BASE: GlassTuning = {
-  opticalDepth: 1.0,
-  dispersion: 1.45,
-  colorBleed: 1.0,
+  opticalDepth: 0.92,
+  dispersion: 1.25,
+  colorBleed: 0.85,
   doubleBevel: 1,
   bevelWidth: 0.16,
   corner: 4.8,
-  cornerPull: 1.85,
-  cornerWidth: 1.9,
-  cornerFocus: 0.52,
-  edgeSmear: 2.0,
-  stretch: 0.08,
-  tilt: 0.25,
-  bulge: 1.0,
+  cornerPull: 1.65,
+  cornerWidth: 1.75,
+  cornerFocus: 0.48,
+  edgeSmear: 1.65,
+  stretch: 0.05,
+  tilt: 0.22,
+  bulge: 0.85,
   specular: 1.0,
-  halo: 0.7,
-  shadow: 0.75,
-  ripple: 0.85,
-  bounce: 0.1,
-  response: 0.3,
-  startSize: 0.22,
-  startZoom: 2.15,
-  glide: 0.78,
-  present: 0.88,
-  drift: 0.06,
-  swell: 0.42,
-  focus: 0.9,
-  sheen: 1.0,
-  lightTurn: 0.85,
+  halo: 0.55,
+  shadow: 0.6,
+  ripple: 0.72,
+  bounce: 0.06,
+  response: 0.34,
+  startSize: 0.34,
+  startZoom: 1.88,
+  glide: 0.68,
+  present: 0.78,
+  drift: 0.05,
+  swell: 0.34,
+  focus: 0.65,
+  sheen: 0.95,
+  lightTurn: 0.8,
 };
 
 function resolveSplashSettings(themeId: ThemeId, mode: ThemeMode): Settings {
@@ -108,68 +108,68 @@ function resolveSplashSettings(themeId: ThemeId, mode: ThemeMode): Settings {
   if (themeId === 'nothing-lucent') {
     return {
       ...FAST_BASE,
-      tileSize: 210,
+      tileSize: 204,
       logoScale: 0.68,
-      finalScale: 0.92,
+      finalScale: 0.94,
       logoOffset: [0, 0],
       iconPlate: true,
       keepPlate: false,
-      opticalDepth: 0.72,
-      dispersion: 0.85,
-      colorBleed: 0.4,
-      corner: 6.2,
-      bevelWidth: 0.19,
-      halo: isDark ? 0.55 : 0,
-      shadow: isDark ? 0 : 0.65,
+      opticalDepth: 0.6,
+      dispersion: 0.45,
+      colorBleed: 0.2,
+      corner: 5.4,
+      bevelWidth: 0.18,
+      halo: isDark ? 0.35 : 0,
+      shadow: isDark ? 0 : 0.4,
       background: isDark ? '#000000' : '#F4F4F4',
-      plateColor: isDark ? '#0B0B0B' : '#FFFFFF',
-      logoColor: '#D71921',
+      plateColor: isDark ? '#141414' : '#FFFFFF',
+      logoColor: isDark ? '#FFFFFF' : '#0B0B0B',
     };
   }
   if (themeId === 'ios-liquid') {
     return {
       ...FAST_BASE,
-      tileSize: 224,
+      tileSize: 216,
       logoScale: 0.68,
       finalScale: 0.96,
       logoOffset: [0, 0],
       iconPlate: isDark,
       keepPlate: false,
-      opticalDepth: isDark ? 0.85 : 1.12,
-      dispersion: isDark ? 1.15 : 1.75,
-      colorBleed: isDark ? 0.65 : 1.25,
-      corner: 4.8,
-      bevelWidth: isDark ? 0.21 : 0.15,
-      halo: isDark ? 0.95 : 0,
-      shadow: isDark ? 0 : 0.9,
+      opticalDepth: isDark ? 0.82 : 1.02,
+      dispersion: isDark ? 0.95 : 1.35,
+      colorBleed: isDark ? 0.5 : 0.95,
+      corner: 4.9,
+      bevelWidth: isDark ? 0.2 : 0.15,
+      halo: isDark ? 0.7 : 0,
+      shadow: isDark ? 0 : 0.75,
       background: isDark ? '#000000' : '#F2F2F7',
-      plateColor: isDark ? '#0A0D14' : '#FFFFFF',
+      plateColor: isDark ? '#1C1C1E' : '#FFFFFF',
       logoColor: isDark ? '#FFFFFF' : '#007AFF',
     };
   }
   return {
     ...FAST_BASE,
-    tileSize: 216,
+    tileSize: 212,
     logoScale: 0.68,
     finalScale: 0.94,
     logoOffset: [0, 0],
     iconPlate: isDark,
     keepPlate: false,
-    opticalDepth: isDark ? 0.8 : 1.05,
-    dispersion: isDark ? 0.95 : 1.4,
-    colorBleed: isDark ? 0.5 : 0.95,
-    halo: isDark ? 0.75 : 0,
-    shadow: isDark ? 0 : 0.75,
+    opticalDepth: isDark ? 0.76 : 0.96,
+    dispersion: isDark ? 0.85 : 1.2,
+    colorBleed: isDark ? 0.45 : 0.8,
+    halo: isDark ? 0.6 : 0,
+    shadow: isDark ? 0 : 0.65,
     background: isDark ? '#0B0B0D' : '#F6F5F8',
-    plateColor: isDark ? '#121216' : '#FFFFFF',
+    plateColor: isDark ? '#141418' : '#FFFFFF',
     logoColor: isDark ? '#F5F5F8' : '#111114',
   };
 }
 
-// 512px SDF runs 4x faster (~18ms) than 1024px on mobile ARM64 WebView while staying razor sharp on <=240px tiles.
-const TEX = 512;
+// 256px SDF runs ~16x faster (~4-6ms) on mobile ARM64 CPU while remaining silky under R16F linear filtering.
+const TEX = 256;
 const BOX = 0.74;
-const TAIL = 0.48;
+const TAIL = 0.40;
 
 interface LogoData {
   canvas: HTMLCanvasElement;
@@ -299,6 +299,11 @@ function loadEmblem(): Promise<LogoData> {
     });
   }
   return cachedLogoJob;
+}
+
+// Pre-warm SDF before React mounts when launch reveal is expected (0ms cost on returning reloads)
+if (typeof window !== 'undefined' && shouldPlayLaunchReveal(false)) {
+  void loadEmblem();
 }
 
 // Single-pass WebGL2 shader ported from zanwei/glass-icon-reveal (MIT)
@@ -581,40 +586,58 @@ function spring(t: number, response: number, damping: number): number {
   return 1 - Math.exp(-damping * w * t) * (Math.cos(wd * t) + ((damping * w) / wd) * Math.sin(wd * t));
 }
 
+const reachCache = new Map<string, number>();
+function timeToReach(level: number, response: number, damping: number): number {
+  const key = `${level}/${response}/${damping}`;
+  let t = reachCache.get(key);
+  if (t === undefined) {
+    let lo = 0;
+    let hi = 2.5;
+    for (let i = 0; i < 36; i++) {
+      const mid = (lo + hi) / 2;
+      if (spring(mid, response, damping) < level) lo = mid;
+      else hi = mid;
+    }
+    t = hi;
+    reachCache.set(key, t);
+  }
+  return t;
+}
+
 function frameAt(T: number, P: Settings) {
   const tx = P.present;
   const damping = 1 - P.bounce;
   const grow = spring(T + 0.01, P.response, damping);
-  const tl = 0.16;
-  const tm = 0.21;
-  const morph = spring(T - tm, 0.3, 1);
-  const drop = 1 - smooth(0.05, 1, morph);
-  const appear = smooth(0, 0.06, T);
-  const drift = P.drift * spring(T - 0.16, 1.1, 1);
-  const zoomIn = 0.32 * spring(T, 0.35, 1) + 0.68 * smoother(0, P.glide, T);
-  const settle = spring(T - 0.25, 1.1, 1);
-  const exit = spring(T - tx, 0.42, 1);
-  const release = spring(T - tx - 0.03, 0.34, 1);
-  const dome = 0.15 * P.bulge * (1 - smooth(0.35, 0.9, grow));
+  const tl = Math.max(0.05, timeToReach(0.85, P.response, damping) - 0.01);
+  const tm = Math.max(0.08, timeToReach(0.92, P.response, damping) - 0.01);
+  const morph = spring(T - tm, 0.34, 1);
+  const drop = 1 - smooth(0.04, 1, morph);
+  const appear = smoother(0, 0.09, T);
+  const drift = P.drift * spring(T - 0.14, 1.0, 1);
+  const zoomIn = 0.30 * spring(T, 0.38, 1) + 0.70 * smoother(0, P.glide, T);
+  const settle = spring(T - 0.22, 1.0, 1);
+  const exit = spring(T - tx, 0.40, 1);
+  const release = spring(T - tx - 0.02, 0.34, 1);
+  const dome = 0.14 * P.bulge * (1 - smooth(0.35, 0.9, grow));
   const view = (1 + (P.startZoom - 1) * (1 - zoomIn)) * (1 - 0.04 * settle) * mix(1, P.finalScale, exit);
-  const bandW = mix(P.bevelWidth, Math.max(P.bevelWidth, 0.4), drop);
-  const plateScale = mix(P.startSize, 1, grow) * (1 + drift) * (1 + 0.12 * release);
+  const bandW = mix(P.bevelWidth, Math.max(P.bevelWidth, 0.38), drop);
+  const plateScale = mix(P.startSize, 1, grow) * (1 + drift) * (1 + 0.10 * release);
   const bg = hexToRgb(P.background);
   return {
     uPlateScale: plateScale,
     uShapeN: mix(2, P.corner, morph),
     uCornerN: P.corner,
-    uOptics: 1 - smooth(0.55, 1, release),
-    uPlateAlpha: appear * (1 - smooth(0.45, 1, release)),
+    uOptics: 1 - smooth(0.45, 1, release),
+    uPlateAlpha: appear * (1 - smooth(0.35, 1, release)),
     uLogoHalf: P.logoScale * view,
     uLogoOff: [P.logoOffset[0] * view, P.logoOffset[1] * view] as [number, number],
     uKeep: 0,
     uSheen: P.sheen,
-    uSweep: mix(-1.5, 1.5, smoother(0.28, tx - 0.04, T)),
-    uLightAng: P.lightTurn * smoother(0.18, tx + 0.2, T),
-    uBold: P.swell * 0.03 * (1 - zoomIn),
-    uBlur: P.focus * 0.045 * (1 - smooth(0.25, 0.85, grow)),
-    uFrost: P.focus * (1 - smooth(0.4, 0.85, grow)),
+    uSweep: mix(-1.45, 1.45, smoother(0.24, tx - 0.02, T)),
+    uLightAng: P.lightTurn * smoother(0.14, tx + 0.22, T),
+    uBold: P.swell * 0.028 * (1 - zoomIn),
+    uBlur: P.focus * 0.036 * (1 - smooth(0.22, 0.8, grow)),
+    uFrost: P.focus * (1 - smooth(0.35, 0.82, grow)),
     uPinch: 0.35 * P.stretch * smooth(0.1, 0.9, morph) * smooth(0.7, 0.96, zoomIn),
     uTilt: P.tilt,
     uDome: dome,
@@ -733,9 +756,10 @@ interface GlassRevealSplashProps {
 }
 
 /**
- * Non-blocking WebGL2 optical glass app-open reveal (~1.35s) using Expend's emblem.
- * Automatically falls back to a GPU CSS glass squircle reveal if WebGL2 is unavailable,
- * skips instantly on prefers-reduced-motion, and supports tap-to-skip anywhere.
+ * Non-blocking single-timeline WebGL2 optical glass app-open reveal (~1.18s)
+ * using Expend's emblem. Pre-warms a 256px SDF on module load, synchronizes
+ * droplet morph to spring landing via timeToReach(), and fades out directly
+ * inside the rAF loop with zero two-stage hitch or React re-renders.
  */
 export const GlassRevealSplash: React.FC<GlassRevealSplashProps> = ({ themeId, mode, onDone }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -743,19 +767,30 @@ export const GlassRevealSplash: React.FC<GlassRevealSplashProps> = ({ themeId, m
   doneRef.current = onDone;
 
   const settings = useMemo(() => resolveSplashSettings(themeId, mode), [themeId, mode]);
-  const [exiting, setExiting] = useState(false);
   const [cssFallback, setCssFallback] = useState(false);
   const finishTimerRef = useRef<number | null>(null);
   const dismissedRef = useRef(false);
 
-  const dismiss = () => {
+  const smoothDismiss = (durationMs = 220) => {
     if (dismissedRef.current) return;
     dismissedRef.current = true;
     markLaunchRevealDone();
-    setExiting(true);
+    const wrap = wrapRef.current;
+    if (wrap) {
+      wrap.style.transition = `opacity ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1), transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      wrap.style.opacity = '0';
+      wrap.style.transform = 'scale(1.028)';
+    }
     finishTimerRef.current = window.setTimeout(() => {
       doneRef.current();
-    }, 300);
+    }, durationMs);
+  };
+
+  const finishImmediately = () => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    markLaunchRevealDone();
+    doneRef.current();
   };
 
   useEffect(() => {
@@ -764,7 +799,8 @@ export const GlassRevealSplash: React.FC<GlassRevealSplashProps> = ({ themeId, m
 
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-hidden', 'true');
-    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
+    canvas.style.cssText =
+      'position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transform-origin:center;will-change:transform,opacity';
     wrap.appendChild(canvas);
 
     let renderer: ReturnType<typeof createRenderer> = null;
@@ -777,7 +813,7 @@ export const GlassRevealSplash: React.FC<GlassRevealSplashProps> = ({ themeId, m
     if (!renderer) {
       canvas.remove();
       setCssFallback(true);
-      const t = window.setTimeout(dismiss, 820);
+      const t = window.setTimeout(() => smoothDismiss(240), 720);
       return () => {
         window.clearTimeout(t);
         if (finishTimerRef.current) window.clearTimeout(finishTimerRef.current);
@@ -787,8 +823,9 @@ export const GlassRevealSplash: React.FC<GlassRevealSplashProps> = ({ themeId, m
     let raf = 0;
     let cancelled = false;
     let elapsed = 0;
-    let last = performance.now();
-    const end = settings.present + TAIL;
+    let last = -1;
+    const tx = settings.present;
+    const end = tx + TAIL;
 
     const renderFrame = (t: number) => {
       if (!renderer || cancelled) return;
@@ -801,51 +838,69 @@ export const GlassRevealSplash: React.FC<GlassRevealSplashProps> = ({ themeId, m
         canvas.width = w;
         canvas.height = h;
       }
-      const tile = Math.min(settings.tileSize, Math.min(cw, ch) / 1.85);
+      const tile = Math.min(settings.tileSize, Math.min(cw, ch) / 1.88);
       renderer.render(frameAt(Math.min(t, end), settings), w, h, tile * dpr);
     };
 
     const tick = (now: number) => {
       if (cancelled || dismissedRef.current) return;
-      const dt = Math.min(0.06, Math.max(0, (now - last) / 1000));
+      if (last < 0) {
+        // Ignore shader-compile / texture-upload latency on the very first animated frame
+        last = now;
+        renderFrame(0);
+        canvas.style.opacity = '0';
+        raf = window.requestAnimationFrame(tick);
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       elapsed += dt;
       renderFrame(elapsed);
+
+      // Gentle entrance cross-in during first 85ms (zero pop against matching backdrop)
+      canvas.style.opacity = String(smoother(0, 0.085, elapsed));
+
+      // Single continuous exit curve: glass dissolves simultaneously into live Pulse screen
+      if (elapsed >= tx) {
+        const exitT = smoother(tx, end, elapsed);
+        wrap.style.opacity = String(1 - exitT);
+        canvas.style.transform = `scale(${(1 + 0.03 * exitT).toFixed(4)})`;
+      }
+
       if (elapsed >= end) {
-        dismiss();
+        finishImmediately();
         return;
       }
       raf = window.requestAnimationFrame(tick);
     };
 
-    // Hard safety cap so splash can never hang even if rAF is throttled or cold shader compile is slow
-    const safetyTimer = window.setTimeout(dismiss, 2400);
+    // Hard safety cap strictly for stalled WebViews (never clips a healthy 1.18s run)
+    const safetyTimer = window.setTimeout(() => smoothDismiss(200), 2800);
 
     loadEmblem().then(
       (data) => {
         if (cancelled || !renderer) return;
         try {
           renderer.setLogo(data);
-          last = performance.now();
           renderFrame(0);
           raf = window.requestAnimationFrame(tick);
         } catch {
           canvas.remove();
           setCssFallback(true);
-          window.setTimeout(dismiss, 620);
+          window.setTimeout(() => smoothDismiss(220), 560);
         }
       },
       () => {
         if (!cancelled) {
           setCssFallback(true);
-          window.setTimeout(dismiss, 620);
+          window.setTimeout(() => smoothDismiss(220), 560);
         }
       },
     );
 
     const onLost = (e: Event) => {
       e.preventDefault();
-      if (!cancelled) dismiss();
+      if (!cancelled) smoothDismiss(160);
     };
     canvas.addEventListener('webglcontextlost', onLost);
 
@@ -866,13 +921,10 @@ export const GlassRevealSplash: React.FC<GlassRevealSplashProps> = ({ themeId, m
       ref={wrapRef}
       role="presentation"
       aria-label="Opening expend"
-      onClick={dismiss}
+      onClick={() => smoothDismiss(180)}
       className="fixed inset-0 z-[300] flex items-center justify-center select-none cursor-pointer"
       style={{
         backgroundColor: settings.background,
-        opacity: exiting ? 0 : 1,
-        transform: exiting ? 'scale(1.035)' : 'scale(1)',
-        transition: 'opacity 300ms cubic-bezier(0.22, 1, 0.36, 1), transform 300ms cubic-bezier(0.22, 1, 0.36, 1)',
         willChange: 'opacity, transform',
       }}
     >

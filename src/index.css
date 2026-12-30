@@ -319,10 +319,11 @@
 }
 
 /* =====================================================================
- * THEME: iOS 27 Liquid Glass (Apple HIG Layer Separation)
- * - Content cards remain opaque grouped inset cells (never blurred).
- * - Floating chrome (nav capsule, pills, popovers, toolbars, FAB) uses
- *   multi-layer refractive glass with dual specular rim highlights.
+ * THEME: iOS 26 / 27 Liquid Glass (Strict Apple HIG Discipline)
+ * - ZERO decorative gradients on cards, buttons, or pills.
+ * - Content uses pure flat systemGroupedBackground / secondarySystemGroupedBackground.
+ * - Colorless optical Liquid Glass is reserved strictly for floating chrome
+ *   (floating dock capsule & compact popovers) with concentric radii.
  * ===================================================================== */
 :root[data-theme="ios-liquid"] {
   --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
@@ -330,336 +331,323 @@
 }
 
 :root[data-theme="ios-liquid"] .hero-matte-card {
-  border-radius: 28px;
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--md-primary) 22%, #1C1C1E) 0%,
-    #141923 58%,
-    #12161E 100%
-  );
-  border: 0.5px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 12px 34px rgba(0, 0, 0, 0.34);
+  border-radius: 26px;
+  background-color: #1C1C1E;
+  color: #FFFFFF;
+  border: 0.5px solid rgba(84, 84, 88, 0.42);
+  box-shadow: none;
 }
 
 :root[data-theme="ios-liquid"].light .hero-matte-card {
-  background: linear-gradient(
-    155deg,
-    #EEF6FF 0%,
-    #E1F0FF 55%,
-    #DCEBFF 100%
-  );
-  border: 0.5px solid rgba(0, 122, 255, 0.18);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 10px 28px rgba(0, 122, 255, 0.09);
+  background-color: #FFFFFF;
+  color: #000000;
+  border: 0.5px solid rgba(60, 60, 67, 0.10);
+  box-shadow: none;
 }
 
 :root[data-theme="ios-liquid"] .card-surface {
-  border: 0.5px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+  background-color: #1C1C1E;
+  border: 0.5px solid rgba(84, 84, 88, 0.32);
+  box-shadow: none;
 }
 
 :root[data-theme="ios-liquid"].light .card-surface {
   background-color: #FFFFFF;
-  border: 0.5px solid rgba(60, 60, 67, 0.12);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.035);
+  border: 0.5px solid rgba(60, 60, 67, 0.08);
+  box-shadow: none;
 }
 
 :root[data-theme="ios-liquid"] .glass-navbar {
-  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.22) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.38),
-    inset 0 -0.5px 0 rgba(255, 255, 255, 0.12),
-    0 18px 44px -10px rgba(0, 0, 0, 0.62) !important;
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.32),
+    0 8px 28px rgba(0, 0, 0, 0.32) !important;
 }
 
 :root[data-theme="ios-liquid"] .glass-navbar-tint {
-  background: linear-gradient(
-    180deg,
-    rgba(48, 52, 62, 0.56) 0%,
-    rgba(24, 26, 32, 0.66) 100%
-  ) !important;
-  -webkit-backdrop-filter: blur(32px) saturate(200%) brightness(1.08) !important;
-  backdrop-filter: blur(32px) saturate(200%) brightness(1.08) !important;
+  background-color: rgba(34, 34, 36, 0.62) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
+  backdrop-filter: blur(26px) saturate(180%) !important;
 }
 
 :root[data-theme="ios-liquid"].light .glass-navbar {
-  border: 1px solid rgba(255, 255, 255, 0.82) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.85) !important;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -0.5px 0 rgba(0, 0, 0, 0.06),
-    0 14px 36px -8px rgba(0, 0, 0, 0.16) !important;
+    0 0 0 0.5px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 6px 24px rgba(0, 0, 0, 0.10) !important;
 }
 
 :root[data-theme="ios-liquid"].light .glass-navbar-tint {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.72) 0%,
-    rgba(244, 246, 252, 0.64) 100%
-  ) !important;
-  -webkit-backdrop-filter: blur(32px) saturate(210%) brightness(1.04) !important;
-  backdrop-filter: blur(32px) saturate(210%) brightness(1.04) !important;
+  background-color: rgba(248, 248, 250, 0.68) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
+  backdrop-filter: blur(26px) saturate(180%) !important;
 }
 
 :root[data-theme="ios-liquid"] .dock-active-pill {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(10, 132, 255, 0.18) 100%
-  );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -0.5px 0 rgba(255, 255, 255, 0.1),
-    0 4px 14px rgba(10, 132, 255, 0.22);
+  background-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
 }
 
 :root[data-theme="ios-liquid"].light .dock-active-pill {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.96) 0%,
-    rgba(232, 242, 255, 0.9) 100%
-  );
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 1),
-    0 3px 10px rgba(0, 122, 255, 0.14);
+  background-color: rgba(0, 0, 0, 0.06);
+  box-shadow: none;
 }
 
 :root[data-theme="ios-liquid"] .sheet-surface {
   border-top-left-radius: 38px;
   border-top-right-radius: 38px;
-  background-color: rgba(24, 24, 28, 0.96);
-  border-top: 0.75px solid rgba(255, 255, 255, 0.2);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 -20px 52px rgba(0, 0, 0, 0.58);
+  background-color: #1C1C1E;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.48);
 }
 
 :root[data-theme="ios-liquid"].light .sheet-surface {
-  background-color: rgba(248, 248, 252, 0.97);
-  border-top: 0.75px solid rgba(255, 255, 255, 0.9);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 -16px 40px rgba(0, 0, 0, 0.14);
+  background-color: #F2F2F7;
+  border-top: 0.5px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.12);
 }
 
 :root[data-theme="ios-liquid"] .glass-popover,
 :root[data-theme="ios-liquid"] .opaque-popover {
-  background: rgba(34, 34, 40, 0.78);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  backdrop-filter: blur(28px) saturate(190%);
-  border: 0.75px solid rgba(255, 255, 255, 0.22);
+  background-color: rgba(44, 44, 46, 0.78);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+  border: 0.5px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 18px 44px -10px rgba(0, 0, 0, 0.56);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.24),
+    0 12px 32px rgba(0, 0, 0, 0.36);
 }
 
 :root[data-theme="ios-liquid"].light .glass-popover,
 :root[data-theme="ios-liquid"].light .opaque-popover {
-  background: rgba(255, 255, 255, 0.78);
-  border: 0.75px solid rgba(255, 255, 255, 0.92);
+  background-color: rgba(255, 255, 255, 0.80);
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 16px 38px -10px rgba(0, 0, 0, 0.16);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.95),
+    0 10px 28px rgba(0, 0, 0, 0.12);
+}
+
+:root[data-theme="ios-liquid"] .segmented-track {
+  background-color: rgba(118, 118, 128, 0.24);
+}
+
+:root[data-theme="ios-liquid"].light .segmented-track {
+  background-color: rgba(118, 118, 128, 0.12);
 }
 
 :root[data-theme="ios-liquid"] .segmented-indicator {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.08));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 8px rgba(0, 0, 0, 0.22);
+  background-color: #636366;
+  box-shadow: none;
 }
 
 :root[data-theme="ios-liquid"].light .segmented-indicator {
-  background: linear-gradient(180deg, #FFFFFF, #F5F6FA);
-  box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 7px rgba(0, 0, 0, 0.09);
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.09), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
 }
 
 :root[data-theme="ios-liquid"] .primary-solid-btn {
-  background: linear-gradient(180deg, #2C96FF 0%, #0A84FF 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  background-color: #0A84FF;
+  color: #FFFFFF;
+  box-shadow: none;
 }
 
 :root[data-theme="ios-liquid"].light .primary-solid-btn {
-  background: linear-gradient(180deg, #258EFF 0%, #007AFF 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.44);
+  background-color: #007AFF;
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+:root[data-theme="ios-liquid"] .fab-shadow {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="ios-liquid"].light .fab-shadow {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="ios-liquid"] [aria-label="Log expense"] {
+  border-radius: 9999px !important;
 }
 
 /* =====================================================================
- * THEME: Lucent (Strictly Scoped Industrial Dot-Matrix System)
+ * THEME: Lucent (Radical Minimalism, Monochrome Inversion & Micro-Signal)
+ * - Zero dot-grid wallpaper, zero wireframe borders, zero red floods.
+ * - Pure luminance stepping (#000000 -> #1B1B1B / #F4F4F4 -> #FFFFFF).
+ * - Doto strictly reserved for hero monthly spend digits; Space Grotesk
+ *   for UI/headers; Space Mono for inline figures & metadata.
  * ===================================================================== */
 :root[data-theme="nothing-lucent"] {
-  --font-display: 'Doto', 'Space Mono', 'Inter', monospace;
+  --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
   --font-sans: 'Space Grotesk', 'Inter', system-ui, sans-serif;
-  --font-mono: 'Space Mono', monospace;
-}
-
-:root[data-theme="nothing-lucent"] body {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-  background-size: 16px 16px;
-}
-
-:root[data-theme="nothing-lucent"].light body {
-  background-image: radial-gradient(rgba(0, 0, 0, 0.065) 1px, transparent 1px);
-  background-size: 16px 16px;
+  --font-mono: 'Space Mono', ui-monospace, monospace;
 }
 
 :root[data-theme="nothing-lucent"] .font-display {
-  letter-spacing: -0.02em;
-  word-spacing: 0.06em;
+  letter-spacing: -0.025em;
 }
 
-/* Keep Doto strictly for large display headers & hero spend; small inline amounts stay razor-sharp in Space Mono */
+/* Inline prices & tabular metadata stay razor-sharp in Space Mono */
 :root[data-theme="nothing-lucent"] .font-display.tabular-nums {
   font-family: 'Space Mono', ui-monospace, monospace;
   letter-spacing: -0.03em;
-  word-spacing: 0;
 }
 
-:root[data-theme="nothing-lucent"] h1,
-:root[data-theme="nothing-lucent"] h1 .tabular-nums,
-:root[data-theme="nothing-lucent"] h1.font-display {
-  font-family: var(--font-display);
-  letter-spacing: -0.035em;
+/* Single iconic dot-matrix moment: hero monthly spend digits only (direct child > prevents matching digit "1") */
+:root[data-theme="nothing-lucent"] .hero-matte-card h1 > .inline-flex {
+  gap: 5px;
 }
 
-:root[data-theme="nothing-lucent"] h2.font-display {
-  font-family: var(--font-display);
-  letter-spacing: -0.015em;
-}
-
-:root[data-theme="nothing-lucent"] button .font-display {
+:root[data-theme="nothing-lucent"] .hero-matte-card h1 > .inline-flex > span:first-child {
   font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  font-weight: 500;
+  opacity: 0.52;
+}
+
+:root[data-theme="nothing-lucent"] .hero-matte-card h1 > .inline-flex > span:last-child {
+  font-family: 'Doto', 'Space Mono', monospace;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  font-size: 0.96em;
 }
 
 :root[data-theme="nothing-lucent"] .hero-matte-card {
-  background-color: #0D0D0D;
-  background-image:
-    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
-  background-size: 12px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 16px !important;
+  background-color: #1B1B1B;
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 26px !important;
   box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"].light .hero-matte-card {
   background-color: #FFFFFF;
-  background-image:
-    radial-gradient(rgba(0, 0, 0, 0.06) 1px, transparent 1px);
-  background-size: 12px 12px;
-  border: 1px solid rgba(0, 0, 0, 0.18);
+  color: #0B0B0B;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"] .card-surface {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 14px !important;
+  background-color: #1B1B1B;
+  border: none;
+  border-radius: 22px !important;
   box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"].light .card-surface {
   background-color: #FFFFFF;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: none;
   box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"] .matte-well,
 :root[data-theme="nothing-lucent"] .matte-pill {
-  border: 1px solid rgba(255, 255, 255, 0.11);
-}
-
-:root[data-theme="nothing-lucent"].light .matte-well,
-:root[data-theme="nothing-lucent"].light .matte-pill {
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  border: none;
 }
 
 :root[data-theme="nothing-lucent"] .sheet-surface {
-  border-top-left-radius: 18px;
-  border-top-right-radius: 18px;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  background-color: #111111;
+  border-top-left-radius: 28px;
+  border-top-right-radius: 28px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"].light .sheet-surface {
-  border-top: 1px solid rgba(0, 0, 0, 0.2);
+  background-color: #F4F4F4;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
   box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"] .glass-navbar {
-  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
   box-shadow: none !important;
   border-radius: 9999px;
 }
 
 :root[data-theme="nothing-lucent"] .glass-navbar-tint {
-  background: #0A0A0A !important;
+  background-color: #141414 !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
 :root[data-theme="nothing-lucent"].light .glass-navbar {
-  border: 1px solid rgba(0, 0, 0, 0.22) !important;
+  border: 1px solid rgba(0, 0, 0, 0.10) !important;
 }
 
 :root[data-theme="nothing-lucent"].light .glass-navbar-tint {
-  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
 }
 
 :root[data-theme="nothing-lucent"] .dock-active-pill {
-  background-color: #1F1F1F;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background-color: #2A2A2D;
+  border: none;
   box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"].light .dock-active-pill {
-  background-color: #EFEFEF;
-  border: 1px solid rgba(0, 0, 0, 0.18);
+  background-color: #EAEAEA;
+  border: none;
   box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"] .glass-popover,
 :root[data-theme="nothing-lucent"] .opaque-popover {
-  background: #0E0E0E;
+  background-color: #1B1B1B;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"].light .glass-popover,
 :root[data-theme="nothing-lucent"].light .opaque-popover {
-  background: #FFFFFF;
-  border: 1px solid rgba(0, 0, 0, 0.2);
+  background-color: #FFFFFF;
+  border: 1px solid rgba(0, 0, 0, 0.10);
   box-shadow: none !important;
 }
 
 :root[data-theme="nothing-lucent"] .segmented-track {
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: #1B1B1B;
+  border: none;
 }
 
 :root[data-theme="nothing-lucent"].light .segmented-track {
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  background-color: #E6E6E6;
+  border: none;
 }
 
 :root[data-theme="nothing-lucent"] .segmented-indicator {
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background-color: #FFFFFF;
+  border: none;
   box-shadow: none !important;
 }
 
+:root[data-theme="nothing-lucent"] .segmented-track button[aria-selected="true"],
+:root[data-theme="nothing-lucent"] .segmented-track button[aria-selected="true"] span,
+:root[data-theme="nothing-lucent"] .segmented-track button[aria-pressed="true"],
+:root[data-theme="nothing-lucent"] .segmented-track button[aria-pressed="true"] span {
+  color: #000000 !important;
+}
+
 :root[data-theme="nothing-lucent"].light .segmented-indicator {
-  border: 1px solid rgba(0, 0, 0, 0.18);
+  background-color: #0B0B0B;
+  border: none;
   box-shadow: none !important;
+}
+
+:root[data-theme="nothing-lucent"].light .segmented-track button[aria-selected="true"],
+:root[data-theme="nothing-lucent"].light .segmented-track button[aria-selected="true"] span,
+:root[data-theme="nothing-lucent"].light .segmented-track button[aria-pressed="true"],
+:root[data-theme="nothing-lucent"].light .segmented-track button[aria-pressed="true"] span {
+  color: #FFFFFF !important;
 }
 
 :root[data-theme="nothing-lucent"] .fab-shadow {
   box-shadow: none !important;
 }
 
-:root[data-theme="nothing-lucent"] h1,
-:root[data-theme="nothing-lucent"] h2 {
-  font-family: var(--font-display);
-}
-
 :root[data-theme="nothing-lucent"] [aria-label="Log expense"] {
-  border-radius: 16px !important;
+  border-radius: 9999px !important;
 }
 
 @media (min-width: 900px) {

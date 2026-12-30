@@ -13,13 +13,18 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '2.2.0',
-  versionCode: 14,
+  version: '2.2.1',
+  versionCode: 15,
   githubRepo: 'ManasSoni-2009/expend',
   supportEmail: 'manassoni009@gmail.com',
 } as const;
 
-export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.2.0
+export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.2.1
+- **Refined iOS 27 Glass (\`Liquid\`):** Removed every decorative gradient across hero cards, buttons, segmented controls, and tabs — rebuilt with pure flat Apple HIG semantic surfaces (\`#000000\`/\`#1C1C1E\` dark, \`#F2F2F7\`/\`#FFFFFF\` light), flat system blue (\`#0A84FF\`/\`#007AFF\`), concentric neutral optical glass strictly on floating chrome, and a circular \`+\` button.
+- **Refined Lucent (\`Lucent\`):** Radical minimalist overhaul — removed dot-grid wallpaper, wireframe border spam, and red floods. Uses pure luminance stepping (\`#000000\`/\`#1B1B1B\` dark, \`#F4F4F4\`/\`#FFFFFF\` light), monochrome inverted active states, restrained single-point \`#D71921\` micro-signals, clean \`Space Grotesk\` UI headers, crisp \`Space Mono\` inline numerals, and dot-matrix \`Doto\` reserved exclusively for the hero monthly spend digits.
+- **Fluid App-Open Reveal:** Rebuilt \`GlassRevealSplash\` on a single unified timeline (\`~1.18s\`) with module-level \`256px\` SDF pre-warming, exact \`timeToReach()\` spring sync, frame-1 compile-spike protection, and seamless direct dissolve straight into Pulse (zero start stutter or two-stage exit hitch).
+
+### Highlights from Expend v2.2.0
 - **Refreshed Theme Collection:** Added **iOS 27 Glass** (refractive floating chrome, specular rims, HIG grouped inset cards, fluid springs) and **Lucent** (dot-matrix display typography, pure high-contrast surfaces, crisp hairline grid), with seamless migration from previous presets.
 - **True Multi-Level Window Stacking:** Rebuilt modal sheets on a dynamic LIFO stack (\`SheetStackProvider\`) so nested windows (\`Settings → Trash\`, \`Group → Expense → Edit\`, \`Friend → Edit\`) always appear on top with depth-aware scale-back and exact Back/Escape dismissal.
 - **Fast Liquid Glass Launch Reveal:** Added a snappy (\`~1.35s\`) WebGL2 optical dispersion reveal around the Expend emblem on cold launch (theme-aware, tap-to-skip, reduced-motion safe, CSS fallback).

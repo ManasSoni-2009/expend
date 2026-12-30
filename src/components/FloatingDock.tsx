@@ -434,7 +434,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
             onPointerMove={handlePointerMove}
             onPointerUp={finishPointerDrag}
             onPointerCancel={finishPointerDrag}
-            className="glass-navbar pointer-events-auto relative flex-1 min-w-0 h-[62px] rounded-full p-[5px] flex items-center overflow-hidden touch-none select-none"
+            className="glass-navbar pointer-events-auto relative flex-1 min-w-0 h-[62px] rounded-full p-[4px] flex items-center overflow-hidden touch-none select-none"
             style={{
               border: '1px solid color-mix(in srgb, var(--md-on-surface) 10%, transparent)',
               boxShadow: '0 10px 28px -6px rgba(0, 0, 0, 0.24)',
@@ -449,7 +449,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
             {/* Liquid Droplet Highlight Pill (Dual-Spring Stretch + Soft Corner Morphing) */}
             <motion.div
               aria-hidden="true"
-              className={`dock-active-pill pointer-events-none absolute top-[5px] bottom-[5px] left-0 will-change-transform transition-opacity duration-150 ${
+              className={`dock-active-pill pointer-events-none absolute top-[4px] bottom-[4px] left-0 will-change-transform transition-opacity duration-150 ${
                 ready ? 'opacity-100' : 'opacity-0'
               }`}
               style={{
@@ -530,7 +530,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = memo(({
           <motion.button
             type="button"
             whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.92, borderRadius: '14px' }}
+            whileTap={{ scale: 0.92 }}
             transition={SPRING_SNAPPY}
             onClick={() => {
               triggerHaptic('click');
