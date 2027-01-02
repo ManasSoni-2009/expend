@@ -43,9 +43,9 @@ export const SPRING_PRESS: Transition = {
  */
 export const SPRING_SHEET: Transition = {
   type: 'spring',
-  stiffness: 420,
-  damping: 36,
-  mass: 0.85,
+  stiffness: 460,
+  damping: 38,
+  mass: 0.78,
 };
 
 /**
@@ -63,16 +63,14 @@ export const SPRING_EXPRESSIVE: Transition = {
  */
 export const TAB_GLIDE_TRANSITION: Transition = {
   type: 'spring',
-  stiffness: 460,
+  stiffness: 480,
   damping: 38,
-  mass: 0.78,
+  mass: 0.72,
 };
 
 export const SCRIM_TRANSITION: Transition = {
-  type: 'spring',
-  stiffness: 520,
-  damping: 40,
-  mass: 0.65,
+  duration: 0.16,
+  ease: [0.22, 1, 0.36, 1],
 };
 
 /**

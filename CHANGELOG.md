@@ -2,6 +2,16 @@
 
 All notable releases for **expend** are documented here.
 
+## [v2.3.0] — 2027-01-02
+
+### Month/Year Picker Fix, FilterSheet Overhaul, Reactive Ledger Graph, Layered Flow & Hybrid Lucent Polish
+- **Fixed `TopBar` Month/Year Picker (`TopBar.tsx`):** Fixed the `z-30 < z-[34]` backdrop trap that prevented changing months or years. Portaled anchored popover (`z-[55]`) + backdrop (`z-[54]`) into `document.body`, registered with `useSheetStack({ scaleShell: false })` for Back/Escape dismissal, and rebuilt it as a **Year stepper (`‹ 2027 ›`) + 3×4 Month Grid** with expense dots (`#D71921` on Lucent) and quick **Prev / Today / Next** controls.
+- **Overhauled `FilterSheet` (`FilterSheet.tsx`, `InsightsView.tsx`):** Portaled sheets via `MotionSheet` so `FilterSheet` always sits cleanly above `FloatingDock` with a pinned safe-area **Show N results** footer. Eliminated the silent `Month → All history` scope hijack, added **Scope**, **Category**, **Date range** presets (`This month`, `Last 7d`, `Last 30d`, `This year`), inline clear buttons, inverted-range **Swap** warning, and **By your share** sort hint.
+- **Reactive Ledger Rhythm Chart (`ledger.ts`, `InsightsView.tsx`):** Extracted pure integer-paise `buildRhythmSeries()` supporting cross-month `7D` trailing window in current month, latest-spend `7D` in past/future months, leap-year-aware `Month`, inclusive custom `dateFrom..dateTo` ranges (auto-swapped if inverted, weekly-bucketed above 62 days), and full attribute filter parity. Resets stale selected day on month/range/window changes.
+- **Tuned Layered Window Transitions (`SheetStackProvider.tsx`, `MotionSheet.tsx`, `useBackHandler.ts`, `motion.ts`, `App.tsx`):** Split `SheetStackStateContext` (`useSheetStackState`), derived `anySheetOpen` from `modalStackCount`, added `aria-hidden` + `pointerEvents` isolation to backgrounded sheets, guarded focus restore with `isConnected`, ref-stabilized `useBackHandler`, disabled scrim blur under `nothing-lucent`, and tightened `SPRING_SHEET` & `SCRIM_TRANSITION`.
+- **Hybrid `nothing-lucent` Redesign (`tokens.ts`, `index.css`):** Preserved the frosted acrylic translucent floating navbar and scrolled header while adopting `#000000`/`#111111`/`#1A1A1A` dark & `#F5F5F5`/`#FFFFFF`/`#F0F0F0` light surfaces, `1px` `#222222`/`#E8E8E8` dividers & `#333333`/`#CCCCCC` intentional borders, `Space Mono` ALL CAPS `0.08em` metadata, discrete **segmented block progress bar** with `#D71921` needle pip, square-ended flat chart bars, and crisp industrial month-picker grid styling. `ios-liquid` and other themes remain untouched.
+- Bumped release version to `v2.3.0` (`versionCode = 18`).
+
 ## [v2.2.3] — 2026-12-30
 
 ### Nothing OS 5 Lucent Redesign, Compositor Launch Reveal, Spring Transitions & Subtle Layer Blur

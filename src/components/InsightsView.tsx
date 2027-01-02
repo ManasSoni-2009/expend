@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowLeftRight, Receipt, Search, SlidersHorizontal, X } from 'lucide-react';
 import type {
@@ -24,7 +24,12 @@ import {
   SPRING_SNAPPY,
 } from '../design/motion';
 import { getGroupedCardRadiusClass } from '../design/tokens';
-import { compareEventsNewestFirst, formatMonthLabel, formatRelativeDateLabel } from '../engine/ledger';
+import {
+  buildRhythmSeries,
+  compareEventsNewestFirst,
+  formatMonthLabel,
+  formatRelativeDateLabel,
+} from '../engine/ledger';
 import { formatCurrency } from '../engine/currency';
 import { CategoryBadge, getCategoryMeta } from './CategoryBadge';
 import { AnimatedAmount } from './AnimatedAmount';
@@ -83,31 +88,92 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
     [friends],
   );
 
-  const rhythmPoints = useMemo(() => {
-    const series = monthlySummary.dailySeries;
-    if (rhythmWindow === 'month') return series;
+  const activeCategoryMeta = categoryFilter !== 'all' ? getCategoryMeta(categoryFilter) : null;
+  const activeFilterCount = countActiveFilters(filters, categoryFilter);
+  const hasExplicitDateRange = Boolean(filters.dateFrom || filters.dateTo);
+  // Strictly respect user's scope toggle or explicit date range (never silently expand on Sort/Type)
+  const useAllScope = searchScope === 'all' || hasExplicitDateRange;
+  const effectiveDateFrom =
+    filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo
+      ? filters.dateTo
+      : filters.dateFrom;
+  const effectiveDateTo =
+    filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo
+      ? filters.dateFrom
+      : filters.dateTo;
 
-    const activeIndices = series
-      .map((p, idx) => (p.amount > 0 ? idx : -1))
-      .filter((i) => i >= 0);
-    const endIdx =
-      activeIndices.length > 0
-        ? Math.min(series.length, Math.max(7, activeIndices[activeIndices.length - 1] + 1))
-        : Math.min(series.length, 7);
-    const startIdx = Math.max(0, endIdx - 7);
-    return series.slice(startIdx, endIdx);
-  }, [monthlySummary.dailySeries, rhythmWindow]);
+  const groupNameMap = useMemo(
+    () => new Map(groups.map((g) => [g.id, g.name])),
+    [groups],
+  );
+
+  // Reset scrubbed bar selection whenever month, date range, or window changes
+  useEffect(() => {
+    setActiveDayISO(null);
+    lastScrubIsoRef.current = null;
+  }, [selectedMonth, filters.dateFrom, filters.dateTo, rhythmWindow]);
+
+  const matchesExpenseAttributes = (exp: Expense, q: string) => {
+    if (categoryFilter !== 'all' && exp.category !== categoryFilter) return false;
+    if (filters.type !== 'all' && exp.type !== filters.type) return false;
+    if (filters.friendId !== 'all') {
+      const involvesFriend =
+        exp.paidByFriendId === filters.friendId ||
+        exp.splits.some((s) => s.friendId === filters.friendId) ||
+        (exp.payers?.some((p) => p.participantId === filters.friendId) ?? false);
+      if (!involvesFriend) return false;
+    }
+    if (filters.groupId === 'direct' && exp.groupId) return false;
+    if (filters.groupId !== 'all' && filters.groupId !== 'direct' && exp.groupId !== filters.groupId) {
+      return false;
+    }
+    if (q) {
+      const payer = exp.paidByFriendId ? friendNameMap.get(exp.paidByFriendId) ?? '' : '';
+      const splitNames = exp.splits.map((s) => friendNameMap.get(s.friendId) ?? '').join(' ');
+      const gName = exp.groupId ? groupNameMap.get(exp.groupId) ?? '' : '';
+      const catLabel = getCategoryMeta(exp.category).label;
+      const haystack = `${exp.title} ${catLabel} ${exp.category} ${payer} ${splitNames} ${gName} ${exp.notes ?? ''}`.toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
+  };
+
+  // Attribute-filtered expenses across all dates so cross-month 7D & custom date ranges stay exact
+  const chartMatchingExpenses = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allExpenses.filter((exp) => !exp.deletedAt && matchesExpenseAttributes(exp, q));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    allExpenses,
+    categoryFilter,
+    filters.type,
+    filters.friendId,
+    filters.groupId,
+    searchQuery,
+    friendNameMap,
+    groupNameMap,
+  ]);
+
+  const rhythm = useMemo(
+    () =>
+      buildRhythmSeries({
+        expenses: chartMatchingExpenses,
+        selectedMonth,
+        rhythmWindow,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+      }),
+    [chartMatchingExpenses, selectedMonth, rhythmWindow, filters.dateFrom, filters.dateTo],
+  );
+
+  const rhythmPoints = rhythm.points;
 
   const maxDaySpend = useMemo(
     () => Math.max(1, ...rhythmPoints.map((p) => p.amount)),
     [rhythmPoints],
   );
 
-  const avgDaySpend = useMemo(() => {
-    if (rhythmPoints.length === 0) return 0;
-    const sum = rhythmPoints.reduce((acc, p) => acc + p.amount, 0);
-    return Math.round(sum / rhythmPoints.length);
-  }, [rhythmPoints]);
+  const avgDaySpend = Math.round(rhythm.avgPerDay);
 
   const avgLineBottomPct = useMemo(() => {
     if (avgDaySpend <= 0) return null;
@@ -136,23 +202,37 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
     }
   };
 
-  const activeCategoryMeta = categoryFilter !== 'all' ? getCategoryMeta(categoryFilter) : null;
-
-  const activeFilterCount = countActiveFilters(filters);
-  const groupNameMap = useMemo(
-    () => new Map(groups.map((g) => [g.id, g.name])),
-    [groups],
-  );
+  const scopedSettlements = useMemo(() => {
+    const base = useAllScope
+      ? allSettlements.filter((s) => !s.deletedAt)
+      : monthlySummary.settlements;
+    return base.filter((stl) => {
+      if (effectiveDateFrom && stl.dateISO < effectiveDateFrom) return false;
+      if (effectiveDateTo && stl.dateISO > effectiveDateTo) return false;
+      if (filters.friendId !== 'all' && stl.friendId !== filters.friendId && stl.toFriendId !== filters.friendId) {
+        return false;
+      }
+      if (filters.groupId === 'direct' && stl.groupId) return false;
+      if (filters.groupId !== 'all' && filters.groupId !== 'direct' && stl.groupId !== filters.groupId) {
+        return false;
+      }
+      return true;
+    });
+  }, [
+    useAllScope,
+    allSettlements,
+    monthlySummary.settlements,
+    effectiveDateFrom,
+    effectiveDateTo,
+    filters.friendId,
+    filters.groupId,
+  ]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const useAllScope = searchScope === 'all' || activeFilterCount > 0;
     const sourceExpenses = useAllScope
       ? allExpenses.filter((e) => !e.deletedAt)
       : monthlySummary.expenses;
-    const sourceSettlements = useAllScope
-      ? allSettlements.filter((s) => !s.deletedAt)
-      : monthlySummary.settlements;
 
     type LedgerRow =
       | { kind: 'expense'; dateISO: string; createdAt: string; expense: Expense; sortAmt: number }
@@ -171,29 +251,9 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
     const list: LedgerRow[] = [];
 
     for (const exp of sourceExpenses) {
-      if (categoryFilter !== 'all' && exp.category !== categoryFilter) continue;
-      if (filters.type !== 'all' && exp.type !== filters.type) continue;
-      if (filters.friendId !== 'all') {
-        const involvesFriend =
-          exp.paidByFriendId === filters.friendId ||
-          exp.splits.some((s) => s.friendId === filters.friendId) ||
-          (exp.payers?.some((p) => p.participantId === filters.friendId) ?? false);
-        if (!involvesFriend) continue;
-      }
-      if (filters.groupId === 'direct' && exp.groupId) continue;
-      if (filters.groupId !== 'all' && filters.groupId !== 'direct' && exp.groupId !== filters.groupId) {
-        continue;
-      }
-      if (filters.dateFrom && exp.dateISO < filters.dateFrom) continue;
-      if (filters.dateTo && exp.dateISO > filters.dateTo) continue;
-      if (q) {
-        const payer = exp.paidByFriendId ? friendNameMap.get(exp.paidByFriendId) ?? '' : '';
-        const splitNames = exp.splits.map((s) => friendNameMap.get(s.friendId) ?? '').join(' ');
-        const gName = exp.groupId ? groupNameMap.get(exp.groupId) ?? '' : '';
-        const catLabel = getCategoryMeta(exp.category).label;
-        const haystack = `${exp.title} ${catLabel} ${exp.category} ${payer} ${splitNames} ${gName} ${exp.notes ?? ''}`.toLowerCase();
-        if (!haystack.includes(q)) continue;
-      }
+      if (effectiveDateFrom && exp.dateISO < effectiveDateFrom) continue;
+      if (effectiveDateTo && exp.dateISO > effectiveDateTo) continue;
+      if (!matchesExpenseAttributes(exp, q)) continue;
       list.push({
         kind: 'expense',
         dateISO: exp.dateISO,
@@ -204,16 +264,7 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
     }
 
     if (includeSettlements && categoryFilter === 'all' && filters.type === 'all') {
-      for (const stl of sourceSettlements) {
-        if (filters.friendId !== 'all' && stl.friendId !== filters.friendId && stl.toFriendId !== filters.friendId) {
-          continue;
-        }
-        if (filters.groupId === 'direct' && stl.groupId) continue;
-        if (filters.groupId !== 'all' && filters.groupId !== 'direct' && stl.groupId !== filters.groupId) {
-          continue;
-        }
-        if (filters.dateFrom && stl.dateISO < filters.dateFrom) continue;
-        if (filters.dateTo && stl.dateISO > filters.dateTo) continue;
+      for (const stl of scopedSettlements) {
         const fName = friendNameMap.get(stl.friendId) ?? 'Friend';
         const toName = stl.toFriendId ? friendNameMap.get(stl.toFriendId) ?? 'Friend' : '';
         const title =
@@ -256,14 +307,15 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
       );
       return filters.sortBy === 'oldest' ? -cmp : cmp;
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     monthlySummary.expenses,
-    monthlySummary.settlements,
+    scopedSettlements,
     allExpenses,
-    allSettlements,
-    searchScope,
+    useAllScope,
+    effectiveDateFrom,
+    effectiveDateTo,
     filters,
-    activeFilterCount,
     categoryFilter,
     searchQuery,
     includeSettlements,
@@ -285,12 +337,11 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[12.5px] font-medium text-[var(--md-on-surface-variant)]">
-              {monthNameOnly} · {monthlySummary.expenses.length}{' '}
-              {monthlySummary.expenses.length === 1 ? 'expense' : 'expenses'}
+            <div className="lucent-meta text-[12.5px] font-medium text-[var(--md-on-surface-variant)] whitespace-nowrap">
+              {rhythm.rangeLabel}
             </div>
             <div className="font-display font-extrabold text-[34px] leading-tight tracking-[-0.035em] text-[var(--md-on-surface)] mt-0.5">
-              <AnimatedAmount value={monthlySummary.myMonthlySpend} currency={currency} />
+              <AnimatedAmount value={rhythm.totalSpend} currency={currency} />
             </div>
           </div>
 
@@ -329,16 +380,16 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
             <span />
           )}
 
-          {avgDaySpend > 0 && (
-            <span className="text-[11.5px] text-[var(--md-on-surface-variant)] tabular-nums">
-              Avg {formatCurrency(avgDaySpend, currency)}/d
-            </span>
-          )}
+          <span className="text-[11.5px] text-[var(--md-on-surface-variant)] tabular-nums whitespace-nowrap">
+            {rhythm.expenseCount} {rhythm.expenseCount === 1 ? 'log' : 'logs'}
+            {avgDaySpend > 0 ? ` · Avg ${formatCurrency(avgDaySpend, currency)}/d` : ''}
+          </span>
         </div>
 
         {/* Touch-to-Scrub Flat Matte Capsule Bars (GPU scaleY, zero gradients) */}
         <div
           ref={chartPlotRef}
+          data-rhythm-points={rhythmPoints.length}
           onPointerDown={(e) => {
             scrubbingRef.current = true;
             try {
@@ -377,14 +428,19 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
               rhythmWindow === '7d' ? 'gap-2.5' : 'gap-[3px]'
             }`}
           >
-            {rhythmPoints.map((pt) => {
+            {rhythmPoints.map((pt, idx) => {
               const scaleYRatio =
                 pt.amount > 0 ? Math.max(0.14, pt.amount / maxDaySpend) : 0;
               const isSelected = selectedDayPoint?.dateISO === pt.dateISO;
-              const label =
-                rhythmWindow === '7d'
+            const label = rhythm.bucketedWeekly
+              ? idx % Math.max(1, Math.floor(rhythmPoints.length / 5)) === 0
+                ? formatRelativeDateLabel(pt.dateISO)
+                : ''
+              : rhythmWindow === '7d' && !hasExplicitDateRange
+                ? getShortWeekday(pt.dateISO)
+                : rhythmPoints.length <= 7
                   ? getShortWeekday(pt.dateISO)
-                  : pt.day === 1 || pt.day % 5 === 0
+                  : pt.day === 1 || pt.day % Math.max(4, Math.floor(rhythmPoints.length / 6)) === 0
                     ? String(pt.day)
                     : '';
 
@@ -416,13 +472,13 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
                             ? 'var(--md-primary)'
                             : 'var(--md-surface-container-highest)',
                         }}
-                        className="w-full h-full rounded-full will-change-transform"
+                        className="lucent-chart-bar w-full h-full rounded-full will-change-transform"
                       />
                     )}
                   </div>
                   {label ? (
                     <span
-                      className={`text-[10.5px] tabular-nums leading-none ${
+                      className={`lucent-chart-label text-[10.5px] tabular-nums leading-none whitespace-nowrap ${
                         isSelected
                           ? 'text-[var(--md-on-surface)] font-semibold'
                           : 'text-[var(--md-on-surface-variant)]'
@@ -603,7 +659,7 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
               color: includeSettlements ? 'var(--md-on-primary)' : 'var(--md-on-surface-variant)',
             }}
           >
-            Settlements ({monthlySummary.settlements.length})
+            Settlements ({scopedSettlements.length})
           </button>
         </div>
 
@@ -738,13 +794,50 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
 
         {/* M3E Contiguous Grouped Transaction Rows (content-visibility optimized for All time) */}
         {filteredRows.length === 0 ? (
-          <div className="card-surface rounded-[24px] p-6 text-center">
+          <div className="card-surface rounded-[24px] p-6 text-center space-y-2.5">
             <p className="text-sm font-medium text-[var(--md-on-surface)] m-0">
-              No matching entries in {monthNameOnly}
+              {hasExplicitDateRange
+                ? 'No matching entries for selected dates'
+                : searchScope === 'all'
+                  ? 'No matching entries in all history'
+                  : `No matching entries in ${monthNameOnly}`}
             </p>
-            <p className="text-xs text-[var(--md-on-surface-variant)] mt-1 mb-0">
-              Try clearing your filter or search query.
+            <p className="text-xs text-[var(--md-on-surface-variant)] m-0">
+              Try clearing your filter or switching scope.
             </p>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              {(activeFilterCount > 0 || searchQuery || includeSettlements) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tick');
+                    setFilters(EMPTY_FILTERS);
+                    setCategoryFilter('all');
+                    setIncludeSettlements(false);
+                    setSearchQuery('');
+                  }}
+                  className="h-8 px-3 rounded-full text-xs font-semibold matte-pill cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
+              {!useAllScope && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tick');
+                    setSearchScope('all');
+                  }}
+                  className="h-8 px-3 rounded-full text-xs font-semibold cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--md-primary-container)',
+                    color: 'var(--md-on-primary-container)',
+                  }}
+                >
+                  Search all history
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="flex flex-col gap-[3px]">
@@ -843,10 +936,23 @@ export const InsightsView: React.FC<InsightsViewProps> = memo(({
       <FilterSheet
         open={filterOpen}
         filters={filters}
+        selectedMonth={selectedMonth}
+        searchScope={searchScope}
+        categoryFilter={categoryFilter}
+        includeSettlements={includeSettlements}
+        resultCount={filteredRows.length}
         friends={friends}
         groups={groups}
         onChange={setFilters}
-        onReset={() => setFilters(EMPTY_FILTERS)}
+        onSearchScopeChange={setSearchScope}
+        onCategoryFilterChange={setCategoryFilter}
+        onIncludeSettlementsChange={setIncludeSettlements}
+        onReset={() => {
+          setFilters(EMPTY_FILTERS);
+          setCategoryFilter('all');
+          setIncludeSettlements(false);
+          setSearchScope('month');
+        }}
         onClose={() => setFilterOpen(false)}
       />
     </motion.div>

@@ -13,13 +13,20 @@ export const APP_BRAND = {
   name: 'expend',
   tagline: 'Personal spend & friend tabs, simplified.',
   packageName: 'com.expend.app',
-  version: '2.2.3',
-  versionCode: 17,
+  version: '2.3.0',
+  versionCode: 18,
   githubRepo: 'ManasSoni-2009/expend',
   supportEmail: 'manassoni009@gmail.com',
 } as const;
 
-export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.2.3
+export const CURRENT_RELEASE_NOTES_MD = `### What's new in Expend v2.3.0
+- **Fixed Month & Year Picker (\`TopBar\`):** Fixed the invisible backdrop layer that blocked every tap inside the month switcher. Rebuilt the picker as a root-portaled **Year stepper + 3×4 Month grid** with expense-activity dots, quick **Prev / Today / Next** controls, viewport clamping, and instant Back/Escape dismissal.
+- **Overhauled Ledger Filter Sheet:** Fixed the CSS stacking-context trap that hid **Filter ledger** behind the floating navbar. Added a pinned **Show N results** safe-area footer, explicit **Scope** (*Selected month* vs *All history*) without silent overrides, **Category** chips, **Date range** presets with inverted-range **Swap**, **By your share** sort hint, and consistent settlement filtering.
+- **Reactive Ledger Graph (\`7D\` / \`Month\`):** The Spending Rhythm chart now dynamically tracks your selected month, custom date range (with weekly bucketing for >62-day spans), cross-month trailing \`7D\` window in the current month, and active attribute filters (*Category*, *Type*, *Friend*, *Group*, *Search*), clearing stale day selection automatically.
+- **Fluid Layered Window Flow:** Portaled all modal sheets into \`document.body\`, added \`aria-hidden\` and pointer isolation to covered parent layers, stabilized hardware Back/Escape handling, prevented shell-shrink flicker on lightweight popovers, and tightened scrim/sheet spring timings.
+- **Hybrid Lucent Redesign:** Kept the frosted acrylic translucent floating navbar and scrolled header while bringing \`Lucent\` closer to industrial precision: OLED \`#000000\`/\`#111111\`/\`#1A1A1A\` & paper \`#F5F5F5\`/\`#FFFFFF\`/\`#F0F0F0\` surfaces, \`1px\` structural borders, 3-layer typography (\`Doto Variable\` \`'ROND' 100\` hero digits, \`Space Grotesk\` UI, \`Space Mono\` ALL CAPS metadata), discrete segmented block progress bar, square-ended instrument chart bars, and surgical \`#D71921\` micro-signals.
+
+### Highlights from Expend v2.2.3
 - **Redesigned Lucent (\`Lucent\`):** Rebuilt around true translucent frosted acrylic depth — real translucent Lucent navbar and scrolled header (no opaque bottom scrim), smoked/chalk acrylic hero widget and rows with subtle etched hairlines, lighter crisp circular \`Doto\` LED dots (\`'wght' 600, 'ROND' 100\`), uppercase \`Space Mono\` metadata, sharp inverted monochrome controls, and restrained \`#D71921\` micro-signals.
 - **Butter-Smooth Zero-Jitter Launch Reveal:** Moved cold-launch reveal entirely to GPU CSS compositor \`@keyframes\` (\`transform\` + \`opacity\` only, zero blur overlays, zero root-shell scaling jitter during launch).
 - **Restored Spring Page Transitions & Subtle Layer Blur:** Restored the snappy interruptible spring cross-slide transitions (\`mode="popLayout"\`) across tabs and rows, and brought back a refined, subtler \`blur(3px)\` depth scrim on the topmost modal window (\`MotionSheet\`).

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useSheetStack } from '../components/SheetStackProvider';
 
 declare global {
@@ -9,21 +9,26 @@ declare global {
 }
 
 /**
- * Coordinates hardware Back / Esc dismissal for open sheets and overlays.
- * Always pops the true LIFO topmost MotionSheet first, then falls back to
- * static handlers (tours, onboarding, popovers).
+ * Coordinates hardware Back / Esc dismissal for open sheets, popovers, and overlays.
+ * Uses a stable listener ref so stacking/unstacking never churns window listeners,
+ * and always pops the true LIFO topmost registered overlay first.
  */
 export function useBackHandler(handlers: Array<{ active: boolean; close: () => void }>) {
   const sheetStack = useSheetStack();
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  const stackRef = useRef(sheetStack);
+  stackRef.current = sheetStack;
 
   useEffect(() => {
     const dismiss = () => {
-      if (sheetStack?.popTop()) {
+      if (stackRef.current?.popTop()) {
         return true;
       }
-      for (let i = handlers.length - 1; i >= 0; i--) {
-        if (handlers[i].active) {
-          handlers[i].close();
+      const list = handlersRef.current;
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].active) {
+          list[i].close();
           return true;
         }
       }
@@ -44,5 +49,5 @@ export function useBackHandler(handlers: Array<{ active: boolean; close: () => v
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [handlers, sheetStack]);
+  }, []);
 }

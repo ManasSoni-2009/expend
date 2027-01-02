@@ -12,16 +12,26 @@ import React, {
 interface StackEntry {
   id: string;
   close: () => void;
+  scaleShell: boolean;
+}
+
+interface SheetStackRegisterOptions {
+  scaleShell?: boolean;
+}
+
+interface SheetStackStateValue {
+  stackIds: string[];
+  modalStackCount: number;
 }
 
 interface SheetStackActionsValue {
-  register: (id: string, close: () => void) => void;
+  register: (id: string, close: () => void, options?: SheetStackRegisterOptions) => void;
   unregister: (id: string) => void;
   updateClose: (id: string, close: () => void) => void;
   popTop: () => boolean;
 }
 
-const SheetStackStateContext = createContext<string[] | null>(null);
+const SheetStackStateContext = createContext<SheetStackStateValue | null>(null);
 const SheetStackActionsContext = createContext<SheetStackActionsValue | null>(null);
 
 export const BASE_SHEET_Z_INDEX = 100;
@@ -49,30 +59,47 @@ export function computeSheetStackMetrics(stackIds: string[], id: string): {
 
 export const SheetStackProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const entriesRef = useRef<StackEntry[]>([]);
-  const [stackIds, setStackIds] = useState<string[]>([]);
+  const [stackState, setStackState] = useState<SheetStackStateValue>({
+    stackIds: [],
+    modalStackCount: 0,
+  });
 
-  const register = useCallback((id: string, close: () => void) => {
-    const existingIdx = entriesRef.current.findIndex((e) => e.id === id);
-    if (existingIdx >= 0) {
-      entriesRef.current[existingIdx] = { id, close };
-      return;
-    }
-    entriesRef.current = [...entriesRef.current, { id, close }];
-    setStackIds(entriesRef.current.map((e) => e.id));
+  const syncState = useCallback(() => {
+    setStackState({
+      stackIds: entriesRef.current.map((e) => e.id),
+      modalStackCount: entriesRef.current.filter((e) => e.scaleShell).length,
+    });
   }, []);
+
+  const register = useCallback(
+    (id: string, close: () => void, options?: SheetStackRegisterOptions) => {
+      const scaleShell = options?.scaleShell !== false;
+      const existingIdx = entriesRef.current.findIndex((e) => e.id === id);
+      if (existingIdx >= 0) {
+        entriesRef.current[existingIdx] = { id, close, scaleShell };
+        return;
+      }
+      entriesRef.current = [...entriesRef.current, { id, close, scaleShell }];
+      syncState();
+    },
+    [syncState],
+  );
 
   const updateClose = useCallback((id: string, close: () => void) => {
     const existingIdx = entriesRef.current.findIndex((e) => e.id === id);
     if (existingIdx >= 0) {
-      entriesRef.current[existingIdx] = { id, close };
+      entriesRef.current[existingIdx] = { ...entriesRef.current[existingIdx], close };
     }
   }, []);
 
-  const unregister = useCallback((id: string) => {
-    if (!entriesRef.current.some((e) => e.id === id)) return;
-    entriesRef.current = entriesRef.current.filter((e) => e.id !== id);
-    setStackIds(entriesRef.current.map((e) => e.id));
-  }, []);
+  const unregister = useCallback(
+    (id: string) => {
+      if (!entriesRef.current.some((e) => e.id === id)) return;
+      entriesRef.current = entriesRef.current.filter((e) => e.id !== id);
+      syncState();
+    },
+    [syncState],
+  );
 
   const popTop = useCallback(() => {
     const top = entriesRef.current[entriesRef.current.length - 1];
@@ -88,7 +115,7 @@ export const SheetStackProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   return (
     <SheetStackActionsContext.Provider value={actions}>
-      <SheetStackStateContext.Provider value={stackIds}>
+      <SheetStackStateContext.Provider value={stackState}>
         {children}
       </SheetStackStateContext.Provider>
     </SheetStackActionsContext.Provider>
@@ -99,32 +126,45 @@ export function useSheetStack() {
   return useContext(SheetStackActionsContext);
 }
 
+export function useSheetStackState() {
+  return (
+    useContext(SheetStackStateContext) ?? {
+      stackIds: [],
+      modalStackCount: 0,
+    }
+  );
+}
+
 /**
- * Registers an open MotionSheet into the LIFO stack so any 2nd-, 3rd-, or N-degree
- * sheet ALWAYS renders on top of previously opened sheets with depth-aware scaling
- * and exact LIFO Back/Escape dismissal.
+ * Registers an open MotionSheet (or transient popover with `{ scaleShell: false }`)
+ * into the LIFO stack so any 2nd-, 3rd-, or N-degree overlay ALWAYS renders on top
+ * with exact LIFO Back/Escape dismissal.
  */
-export function useSheetStackRegistration(onClose: () => void) {
+export function useSheetStackRegistration(
+  onClose: () => void,
+  options?: SheetStackRegisterOptions,
+) {
   const id = useId();
   const actions = useContext(SheetStackActionsContext);
-  const stackIds = useContext(SheetStackStateContext);
+  const stackState = useContext(SheetStackStateContext);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const scaleShell = options?.scaleShell !== false;
 
   useEffect(() => {
     if (!actions) return;
-    actions.register(id, () => closeRef.current());
+    actions.register(id, () => closeRef.current(), { scaleShell });
     return () => {
       actions.unregister(id);
     };
-  }, [actions, id]);
+  }, [actions, id, scaleShell]);
 
   useEffect(() => {
     if (!actions) return;
     actions.updateClose(id, () => closeRef.current());
   }, [actions, id, onClose]);
 
-  if (!stackIds) {
+  if (!stackState) {
     return {
       zIndex: BASE_SHEET_Z_INDEX,
       stackIndex: 0,
@@ -133,5 +173,5 @@ export function useSheetStackRegistration(onClose: () => void) {
       isTop: true,
     };
   }
-  return computeSheetStackMetrics(stackIds, id);
+  return computeSheetStackMetrics(stackState.stackIds, id);
 }

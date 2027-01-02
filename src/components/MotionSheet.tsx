@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { animate, motion, useMotionValue } from 'framer-motion';
 import { SCRIM_TRANSITION, SPRING_SHEET } from '../design/motion';
 import { triggerHaptic } from '../design/haptics';
@@ -35,11 +36,12 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
   const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    dragY.set(0);
     return () => {
       dragAnimRef.current?.stop();
       cleanupRef.current?.();
     };
-  }, []);
+  }, [dragY]);
 
   const startHeaderDrag = useCallback(
     (e: React.PointerEvent) => {
@@ -73,7 +75,7 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
         if (ev.pointerId !== e.pointerId) return;
         teardown();
         const offset = dragY.get();
-        if (offset > 110 || velocityY > 400) {
+        if (offset > 96 || velocityY > 360) {
           triggerHaptic('tick');
           onClose();
         } else {
@@ -111,7 +113,10 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
     }, 30);
     return () => {
       window.clearTimeout(focusTimer);
-      prevFocusRef.current?.focus?.({ preventScroll: true });
+      const prev = prevFocusRef.current;
+      if (prev && prev.isConnected) {
+        prev.focus({ preventScroll: true });
+      }
     };
   }, []);
 
@@ -120,18 +125,23 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
   const stackedScale = 1 - clampedDepth * 0.032;
   const stackedOffsetY = -clampedDepth * 12;
 
-  return (
+  const activeTheme =
+    typeof document !== 'undefined' ? document.documentElement.dataset.theme : undefined;
+  const allowScrimBlur = depthFromTop === 0 && activeTheme !== 'nothing-lucent';
+
+  const sheetNode = (
     <div
       ref={dialogRef}
       tabIndex={-1}
       data-sheet-depth={depthFromTop}
-      style={{ zIndex }}
+      style={{ zIndex, pointerEvents: isTop ? 'auto' : 'none' }}
       className="fixed inset-0 flex items-end justify-center outline-none"
       role="dialog"
       aria-modal="true"
+      aria-hidden={!isTop}
       aria-labelledby={ariaLabelledBy}
     >
-      {/* Dimmed Scrim (only topmost sheet scrim intercepts clicks) */}
+      {/* Dimmed Scrim (only topmost sheet scrim intercepts clicks; zero blur under Lucent) */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -141,9 +151,14 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
         className="fixed inset-0"
         style={{
           pointerEvents: isTop ? 'auto' : 'none',
-          backgroundColor: depthFromTop === 0 ? 'rgba(0, 0, 0, 0.36)' : 'rgba(0, 0, 0, 0.20)',
-          WebkitBackdropFilter: depthFromTop === 0 ? 'blur(3px)' : 'none',
-          backdropFilter: depthFromTop === 0 ? 'blur(3px)' : 'none',
+          backgroundColor:
+            depthFromTop === 0
+              ? activeTheme === 'nothing-lucent'
+                ? 'rgba(0, 0, 0, 0.62)'
+                : 'rgba(0, 0, 0, 0.38)'
+              : 'rgba(0, 0, 0, 0.22)',
+          WebkitBackdropFilter: allowScrimBlur ? 'blur(3px)' : 'none',
+          backdropFilter: allowScrimBlur ? 'blur(3px)' : 'none',
         }}
       />
 
@@ -187,4 +202,11 @@ export const MotionSheet: React.FC<MotionSheetProps> = ({
       </motion.div>
     </div>
   );
+
+  // Portal to document.body so NO sheet (e.g. FilterSheet inside InsightsView) can
+  // ever be trapped inside a transformed container or underneath FloatingDock.
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(sheetNode, document.body);
+  }
+  return sheetNode;
 };

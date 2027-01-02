@@ -17,6 +17,7 @@ import { useTabStore } from './hooks/useTabStore';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useBackHandler } from './hooks/useBackHandler';
+import { useSheetStackState } from './components/SheetStackProvider';
 import { hasUserLedgerEntries } from './engine/firebaseGoogleSync';
 import {
   dismissFeedbackPrompt,
@@ -646,7 +647,9 @@ export function App() {
     [settleTransfer, getLiveCtxForCircle],
   );
 
+  const sheetStackState = useSheetStackState();
   const anySheetOpen =
+    sheetStackState.modalStackCount > 0 ||
     quickAddOpen ||
     Boolean(activeFriendId) ||
     Boolean(activeGroupId) ||

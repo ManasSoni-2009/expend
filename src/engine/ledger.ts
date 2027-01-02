@@ -296,6 +296,185 @@ export function getMonthlySummary(state: TabAppState, monthKey: string): Monthly
   };
 }
 
+export interface RhythmSeriesResult {
+  points: DailySpendPoint[];
+  totalSpend: number;
+  expenseCount: number;
+  avgPerDay: number;
+  rangeLabel: string;
+  bucketedWeekly: boolean;
+}
+
+function addDaysISO(dateISO: string, deltaDays: number): string {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatShortMonthDay(dateISO: string): string {
+  const dt = new Date(`${dateISO}T00:00:00Z`);
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(dt);
+}
+
+function daysBetweenInclusive(startISO: string, endISO: string): number {
+  const a = new Date(`${startISO}T00:00:00Z`).getTime();
+  const b = new Date(`${endISO}T00:00:00Z`).getTime();
+  return Math.max(1, Math.round((b - a) / 86_400_000) + 1);
+}
+
+/**
+ * Builds date- and filter-reactive daily (or weekly when range > 62 days) bars
+ * for the Ledger rhythm chart, using exact integer paise math.
+ */
+export function buildRhythmSeries(params: {
+  expenses: Expense[];
+  selectedMonth: string;
+  rhythmWindow: '7d' | 'month';
+  dateFrom?: string;
+  dateTo?: string;
+  todayISO?: string;
+}): RhythmSeriesResult {
+  const { expenses, selectedMonth, rhythmWindow } = params;
+  const todayISO = params.todayISO ?? getTodayISO();
+  const active = expenses.filter((e) => !e.deletedAt);
+
+  let rawStart = (params.dateFrom ?? '').trim();
+  let rawEnd = (params.dateTo ?? '').trim();
+  const hasExplicitRange = Boolean(rawStart || rawEnd);
+
+  let startISO: string;
+  let endISO: string;
+  let rangeLabel: string;
+
+  if (hasExplicitRange) {
+    if (rawStart && !rawEnd) {
+      rawEnd = todayISO >= rawStart ? todayISO : addDaysISO(rawStart, 6);
+    } else if (!rawStart && rawEnd) {
+      rawStart = `${getMonthKey(rawEnd)}-01`;
+      if (rawStart > rawEnd) rawStart = addDaysISO(rawEnd, -6);
+    }
+    if (rawStart > rawEnd) {
+      const tmp = rawStart;
+      rawStart = rawEnd;
+      rawEnd = tmp;
+    }
+    startISO = rawStart;
+    endISO = rawEnd;
+    rangeLabel =
+      startISO === endISO
+        ? formatShortMonthDay(startISO)
+        : `${formatShortMonthDay(startISO)} – ${formatShortMonthDay(endISO)}`;
+  } else {
+    const [yStr, mStr] = selectedMonth.split('-');
+    const y = Number(yStr);
+    const m = Number(mStr);
+    const isValidMonth = Number.isInteger(y) && Number.isInteger(m) && m >= 1 && m <= 12;
+    const daysInMonth = isValidMonth ? new Date(Date.UTC(y, m, 0)).getUTCDate() : 30;
+    const monthStart = `${selectedMonth}-01`;
+    const monthEnd = `${selectedMonth}-${String(daysInMonth).padStart(2, '0')}`;
+
+    if (rhythmWindow === 'month') {
+      startISO = monthStart;
+      endISO = monthEnd;
+      rangeLabel = formatMonthLabel(selectedMonth, 'long');
+    } else {
+      const isCurrentMonth = selectedMonth === getMonthKey(todayISO);
+      if (isCurrentMonth) {
+        endISO = todayISO;
+        startISO = addDaysISO(endISO, -6);
+      } else {
+        const monthExpenseDates = active
+          .map((e) => e.dateISO)
+          .filter((d) => getMonthKey(d) === selectedMonth)
+          .sort();
+        const anchorEnd =
+          monthExpenseDates.length > 0
+            ? monthExpenseDates[monthExpenseDates.length - 1]
+            : `${selectedMonth}-07`;
+        endISO = anchorEnd > monthEnd ? monthEnd : anchorEnd;
+        startISO = addDaysISO(endISO, -6);
+        if (startISO < monthStart) {
+          startISO = monthStart;
+          endISO = addDaysISO(monthStart, Math.min(6, daysInMonth - 1));
+        }
+      }
+      rangeLabel = `${formatShortMonthDay(startISO)} – ${formatShortMonthDay(endISO)}`;
+    }
+  }
+
+  const dayTotals = new Map<string, { paise: number; count: number }>();
+  let totalPaise = 0;
+  let expenseCount = 0;
+
+  for (const exp of active) {
+    if (exp.dateISO < startISO || exp.dateISO > endISO) continue;
+    const sharePaise = Math.max(0, toPaise(exp.myShare));
+    totalPaise += sharePaise;
+    expenseCount += 1;
+    const prev = dayTotals.get(exp.dateISO) ?? { paise: 0, count: 0 };
+    dayTotals.set(exp.dateISO, {
+      paise: prev.paise + sharePaise,
+      count: prev.count + 1,
+    });
+  }
+
+  const totalDays = daysBetweenInclusive(startISO, endISO);
+  const bucketedWeekly = totalDays > 62;
+  const points: DailySpendPoint[] = [];
+
+  if (bucketedWeekly) {
+    let cursor = startISO;
+    let bucketIdx = 1;
+    while (cursor <= endISO && bucketIdx <= 54) {
+      const bucketEndRaw = addDaysISO(cursor, 6);
+      const bucketEnd = bucketEndRaw < endISO ? bucketEndRaw : endISO;
+      let bPaise = 0;
+      let bCount = 0;
+      let d = cursor;
+      while (d <= bucketEnd) {
+        const entry = dayTotals.get(d);
+        if (entry) {
+          bPaise += entry.paise;
+          bCount += entry.count;
+        }
+        d = addDaysISO(d, 1);
+      }
+      points.push({
+        day: Number(cursor.slice(8, 10)),
+        dateISO: cursor,
+        amount: fromPaise(bPaise),
+        count: bCount,
+      });
+      cursor = addDaysISO(bucketEnd, 1);
+      bucketIdx += 1;
+    }
+  } else {
+    for (let i = 0; i < totalDays; i += 1) {
+      const iso = addDaysISO(startISO, i);
+      const entry = dayTotals.get(iso);
+      points.push({
+        day: Number(iso.slice(8, 10)),
+        dateISO: iso,
+        amount: entry ? fromPaise(entry.paise) : 0,
+        count: entry?.count ?? 0,
+      });
+    }
+  }
+
+  return {
+    points,
+    totalSpend: fromPaise(totalPaise),
+    expenseCount,
+    avgPerDay: fromPaise(Math.round(totalPaise / Math.max(1, totalDays))),
+    rangeLabel,
+    bucketedWeekly,
+  };
+}
+
 interface RawFriendEvent {
   id: string;
   kind: 'expense' | 'settlement';
